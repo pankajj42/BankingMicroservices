@@ -1,0 +1,15 @@
+# Build output
+**/target/
+
+# IDE
+.idea/
+*.iml
+
+# Environment and keys
+.env
+keys/
+
+# Node (future frontend phase)
+frontend/node_modules/
+frontend/dist/
+
