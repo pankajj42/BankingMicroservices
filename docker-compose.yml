@@ -1,0 +1,317 @@
+services:
+  # PostgreSQL Database - Single instance with 5 databases
+  postgres:
+    image: postgres:17-alpine
+    container_name: banking-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-banking}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secret}
+      POSTGRES_INITDB_ARGS: "-c max_connections=200"
+    volumes:
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-banking}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - banking-network
+    restart: on-failure
+
+  # Zookeeper - Required by Kafka
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.8.0
+    container_name: banking-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_SYNC_LIMIT: 2
+      ZOOKEEPER_INIT_LIMIT: 5
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_logs:/var/lib/zookeeper/log
+    healthcheck:
+      test: ["CMD-SHELL", "echo ruok | nc -w 1 localhost 2181 | grep -q imok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - banking-network
+    restart: on-failure
+
+  # Kafka Message Broker
+  kafka:
+    image: confluentinc/cp-kafka:7.8.0
+    container_name: banking-kafka
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_JMX_PORT: 9101
+      # Topics are auto-created on first use; KAFKA_AUTO_CREATE_TOPICS_ENABLE is true by default
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9092 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - banking-network
+    restart: on-failure
+
+  # Redis - For caching and rate limiting
+  redis:
+    image: redis:7-alpine
+    container_name: banking-redis
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - banking-network
+    restart: on-failure
+
+  # Mailhog - Email testing (SMTP + UI)
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: banking-mailhog
+    ports:
+      - "1025:1025"  # SMTP
+      - "8025:8025"  # Web UI
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8025"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - banking-network
+    restart: on-failure
+
+  # ============ APPLICATION SERVICES (Uncomment as implemented) ============
+
+  # Auth Service
+  # auth-service:
+  #   build:
+  #     context: ./auth-service
+  #     dockerfile: Dockerfile
+  #   container_name: banking-auth-service
+  #   environment:
+  #     SPRING_APPLICATION_NAME: auth-service
+  #     SPRING_DATASOURCE_URL: ${AUTH_DB_URL}
+  #     SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+  #     SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+  #     SPRING_KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
+  #     JWT_RSA_PRIVATE_KEY_PATH: ${JWT_RSA_PRIVATE_KEY_PATH}
+  #     JWT_RSA_PUBLIC_KEY_PATH: ${JWT_RSA_PUBLIC_KEY_PATH}
+  #     JWT_EXPIRY_SECONDS: ${JWT_EXPIRY_SECONDS}
+  #     ACCOUNT_SERVICE_URL: ${ACCOUNT_SERVICE_URL}
+  #   ports:
+  #     - "8081:8081"
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #     kafka:
+  #       condition: service_healthy
+  #   volumes:
+  #     - ./keys:/keys:ro
+  #   networks:
+  #     - banking-network
+  #   restart: on-failure
+
+  # Account Service
+  # account-service:
+  #   build:
+  #     context: ./account-service
+  #     dockerfile: Dockerfile
+  #   container_name: banking-account-service
+  #   environment:
+  #     SPRING_APPLICATION_NAME: account-service
+  #     SPRING_DATASOURCE_URL: ${ACCOUNT_DB_URL}
+  #     SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+  #     SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+  #     INTERNAL_SECRET: ${INTERNAL_SECRET}
+  #   ports:
+  #     - "8082:8082"
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #   networks:
+  #     - banking-network
+  #   restart: on-failure
+
+  # Ledger Service
+  # ledger-service:
+  #   build:
+  #     context: ./ledger-service
+  #     dockerfile: Dockerfile
+  #   container_name: banking-ledger-service
+  #   environment:
+  #     SPRING_APPLICATION_NAME: ledger-service
+  #     SPRING_DATASOURCE_URL: ${LEDGER_DB_URL}
+  #     SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+  #     SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+  #     SPRING_KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
+  #     ACCOUNT_SERVICE_URL: ${ACCOUNT_SERVICE_URL}
+  #     MOCK_SERVICE_URL: ${MOCK_SERVICE_URL}
+  #     WEBHOOK_SERVICE_URL: ${WEBHOOK_SERVICE_URL}
+  #     INTERNAL_SECRET: ${INTERNAL_SECRET}
+  #   ports:
+  #     - "8083:8083"
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #     kafka:
+  #       condition: service_healthy
+  #   networks:
+  #     - banking-network
+  #   restart: on-failure
+
+  # Webhook Service
+  # webhook-service:
+  #   build:
+  #     context: ./webhook-service
+  #     dockerfile: Dockerfile
+  #   container_name: banking-webhook-service
+  #   environment:
+  #     SPRING_APPLICATION_NAME: webhook-service
+  #     SPRING_DATASOURCE_URL: ${WEBHOOK_DB_URL}
+  #     SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+  #     SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+  #     SPRING_KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
+  #     WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET}
+  #     INTERNAL_SECRET: ${INTERNAL_SECRET}
+  #   ports:
+  #     - "8085:8085"
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #     kafka:
+  #       condition: service_healthy
+  #   networks:
+  #     - banking-network
+  #   restart: on-failure
+
+  # Mail Service
+  # mail-service:
+  #   build:
+  #     context: ./mail-service
+  #     dockerfile: Dockerfile
+  #   container_name: banking-mail-service
+  #   environment:
+  #     SPRING_APPLICATION_NAME: mail-service
+  #     SPRING_KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
+  #     SPRING_MAIL_HOST: ${MAIL_HOST}
+  #     SPRING_MAIL_PORT: ${MAIL_PORT}
+  #     SPRING_MAIL_USERNAME: ""
+  #     SPRING_MAIL_PASSWORD: ""
+  #     SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
+  #     SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
+  #     MAIL_FROM: ${MAIL_FROM}
+  #   depends_on:
+  #     kafka:
+  #       condition: service_healthy
+  #     mailhog:
+  #       condition: service_healthy
+  #   networks:
+  #     - banking-network
+  #   restart: on-failure
+
+  # Mock Service (Payment Gateway & External Bank Simulator)
+  # mock-service:
+  #   build:
+  #     context: ./mock-service
+  #     dockerfile: Dockerfile
+  #   container_name: banking-mock-service
+  #   environment:
+  #     SPRING_APPLICATION_NAME: mock-service
+  #     SPRING_DATASOURCE_URL: ${MOCK_DB_URL}
+  #     SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
+  #     SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+  #     WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET}
+  #     WEBHOOK_SERVICE_URL: ${WEBHOOK_SERVICE_URL}
+  #     GATEWAY_URL: ${GATEWAY_URL}
+  #   ports:
+  #     - "8090:8090"
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #   networks:
+  #     - banking-network
+  #   restart: on-failure
+
+  # API Gateway
+  # api-gateway:
+  #   build:
+  #     context: ./api-gateway
+  #     dockerfile: Dockerfile
+  #   container_name: banking-api-gateway
+  #   environment:
+  #     SPRING_APPLICATION_NAME: api-gateway
+  #     SPRING_REDIS_HOST: ${REDIS_HOST}
+  #     SPRING_REDIS_PORT: ${REDIS_PORT}
+  #     JWKS_URI: ${JWKS_URI}
+  #     WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET}
+  #   ports:
+  #     - "8080:8080"
+  #   depends_on:
+  #     redis:
+  #       condition: service_healthy
+  #     auth-service:
+  #       condition: service_healthy
+  #   networks:
+  #     - banking-network
+  #   restart: on-failure
+
+  # Frontend (React SPA)
+  # frontend:
+  #   build:
+  #     context: ./frontend
+  #     dockerfile: Dockerfile
+  #   container_name: banking-frontend
+  #   environment:
+  #     REACT_APP_API_BASE_URL: http://api-gateway:8080
+  #   ports:
+  #     - "3000:80"
+  #   depends_on:
+  #     - api-gateway
+  #   networks:
+  #     - banking-network
+  #   restart: on-failure
+
+volumes:
+  postgres_data:
+  zookeeper_data:
+  zookeeper_logs:
+  kafka_data:
+  redis_data:
+
+networks:
+  banking-network:
+    driver: bridge
+

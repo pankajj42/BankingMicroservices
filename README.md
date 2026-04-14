@@ -1,6 +1,6 @@
-# 🏦 Banking App — Microservices Banking System
+# 🏦 Banking System - Microservices Architecture
 
-A production-grade, microservices-based banking platform built with **Spring Boot**, **Spring Cloud Gateway**, **Apache Kafka**, and **PostgreSQL**. The system supports user authentication (email + OTP), single account per user, strongly consistent internal transactions, asynchronous external payment flows, an immutable ledger, and secure HMAC-signed webhooks.
+A production-grade, event-driven banking microservices system built with Spring Boot 3.5.2, featuring OAuth2 authentication (email + OTP + Google), asynchronous transaction processing, Kafka-based event streaming, and webhook reliability patterns with the Outbox design pattern.
 
 ---
 
