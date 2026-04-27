@@ -34,7 +34,7 @@ services:
       - zookeeper_data:/var/lib/zookeeper/data
       - zookeeper_logs:/var/lib/zookeeper/log
     healthcheck:
-      test: ["CMD-SHELL", "echo ruok | nc -w 1 localhost 2181 | grep -q imok"]
+      test: ["CMD-SHELL", "echo srvr | nc -w 2 localhost 2181 | grep -q Mode"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -56,12 +56,12 @@ services:
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_JMX_PORT: 9101
-      # Topics are auto-created on first use; KAFKA_AUTO_CREATE_TOPICS_ENABLE is true by default
     volumes:
       - kafka_data:/var/lib/kafka/data
     ports:
@@ -76,6 +76,24 @@ services:
     networks:
       - banking-network
     restart: on-failure
+
+  kafka-init:
+    image: confluentinc/cp-kafka:7.8.0
+    container_name: banking-kafka-init
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command:
+      - /bin/bash
+      - -c
+      - |
+        kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic mail.otp --partitions 1 --replication-factor 1
+        kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic mail.otp.DLT --partitions 1 --replication-factor 1
+        kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic mail.transaction-notification --partitions 1 --replication-factor 1
+        kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic mail.transaction-notification.DLT --partitions 1 --replication-factor 1
+        kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic webhook.incoming --partitions 1 --replication-factor 1
+    networks:
+      - banking-network
 
   # Redis - For caching and rate limiting
   redis:
@@ -116,33 +134,50 @@ services:
   # ============ APPLICATION SERVICES (Uncomment as implemented) ============
 
   # Auth Service
-  # auth-service:
-  #   build:
-  #     context: ./auth-service
-  #     dockerfile: Dockerfile
-  #   container_name: banking-auth-service
-  #   environment:
-  #     SPRING_APPLICATION_NAME: auth-service
-  #     SPRING_DATASOURCE_URL: ${AUTH_DB_URL}
-  #     SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
-  #     SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
-  #     SPRING_KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
-  #     JWT_RSA_PRIVATE_KEY_PATH: ${JWT_RSA_PRIVATE_KEY_PATH}
-  #     JWT_RSA_PUBLIC_KEY_PATH: ${JWT_RSA_PUBLIC_KEY_PATH}
-  #     JWT_EXPIRY_SECONDS: ${JWT_EXPIRY_SECONDS}
-  #     ACCOUNT_SERVICE_URL: ${ACCOUNT_SERVICE_URL}
-  #   ports:
-  #     - "8081:8081"
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #     kafka:
-  #       condition: service_healthy
-  #   volumes:
-  #     - ./keys:/keys:ro
-  #   networks:
-  #     - banking-network
-  #   restart: on-failure
+  auth-service:
+    build:
+      context: .
+      dockerfile: auth-service/Dockerfile
+    container_name: banking-auth-service
+    environment:
+      SPRING_APPLICATION_NAME: auth-service
+      AUTH_DB_URL: jdbc:postgresql://postgres:5432/auth_db
+      POSTGRES_USER: ${POSTGRES_USER:-banking}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secret}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      JWT_RSA_PRIVATE_KEY_PATH: /keys/private.pem
+      JWT_RSA_PUBLIC_KEY_PATH: /keys/public.pem
+      JWT_EXPIRY_SECONDS: ${JWT_EXPIRY_SECONDS:-3600}
+      APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8081}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-dummy-google-client-id}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-dummy-google-client-secret}
+      ACCOUNT_SERVICE_URL: http://account-service:8082
+      INTERNAL_SECRET: ${INTERNAL_SECRET:-dev-internal-secret}
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./keys:/keys:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:8081/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - banking-network
+    restart: on-failure
 
   # Account Service
   # account-service:
@@ -218,29 +253,35 @@ services:
   #   restart: on-failure
 
   # Mail Service
-  # mail-service:
-  #   build:
-  #     context: ./mail-service
-  #     dockerfile: Dockerfile
-  #   container_name: banking-mail-service
-  #   environment:
-  #     SPRING_APPLICATION_NAME: mail-service
-  #     SPRING_KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
-  #     SPRING_MAIL_HOST: ${MAIL_HOST}
-  #     SPRING_MAIL_PORT: ${MAIL_PORT}
-  #     SPRING_MAIL_USERNAME: ""
-  #     SPRING_MAIL_PASSWORD: ""
-  #     SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
-  #     SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
-  #     MAIL_FROM: ${MAIL_FROM}
-  #   depends_on:
-  #     kafka:
-  #       condition: service_healthy
-  #     mailhog:
-  #       condition: service_healthy
-  #   networks:
-  #     - banking-network
-  #   restart: on-failure
+  mail-service:
+    build:
+      context: .
+      dockerfile: mail-service/Dockerfile
+    container_name: banking-mail-service
+    environment:
+      SPRING_APPLICATION_NAME: mail-service
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MAIL_PROVIDER: ${MAIL_PROVIDER:-smtp}
+      MAIL_HOST: mailhog
+      MAIL_PORT: 1025
+      MAIL_USERNAME: ""
+      MAIL_PASSWORD: ""
+      MAIL_SMTP_AUTH: "false"
+      MAIL_SMTP_STARTTLS: "false"
+      MAIL_FROM: ${MAIL_FROM:-no-reply@banking.local}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-Banking App}
+      BREVO_BASE_URL: ${BREVO_BASE_URL:-https://api.brevo.com}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+    depends_on:
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      mailhog:
+        condition: service_healthy
+    networks:
+      - banking-network
+    restart: on-failure
 
   # Mock Service (Payment Gateway & External Bank Simulator)
   # mock-service:

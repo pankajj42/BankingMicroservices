@@ -1,4 +1,37 @@
 spring:
   application:
     name: mail-service
+  main:
+    web-application-type: none
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    listener:
+      missing-topics-fatal: false
+    consumer:
+      auto-offset-reset: earliest
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${MAIL_SMTP_AUTH:false}
+          starttls:
+            enable: ${MAIL_SMTP_STARTTLS:false}
 
+app:
+  mail:
+    provider: ${MAIL_PROVIDER:smtp}
+    from: ${MAIL_FROM:no-reply@banking.local}
+    from-name: ${MAIL_FROM_NAME:Banking App}
+    brevo:
+      base-url: ${BREVO_BASE_URL:https://api.brevo.com}
+      api-key: ${BREVO_API_KEY:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

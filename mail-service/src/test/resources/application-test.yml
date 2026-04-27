@@ -1,0 +1,7 @@
+logging:
+  level:
+    com.banking.mail: INFO
+    org.apache.kafka.clients: WARN
+    org.apache.kafka.common.metrics.Metrics: WARN
+    org.apache.kafka.common.utils.AppInfoParser: WARN
+

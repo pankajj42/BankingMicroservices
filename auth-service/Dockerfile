@@ -7,13 +7,15 @@ COPY pom.xml .
 COPY common/pom.xml common/pom.xml
 COPY auth-service/pom.xml auth-service/pom.xml
 
-# Pre-download dependencies
-RUN mvn -pl common,auth-service -am dependency:go-offline -q
+# Install parent and pre-resolve module dependencies without requiring all sibling modules
+RUN mvn -q -N -f pom.xml -DskipTests install
+RUN mvn -q -f common/pom.xml -DskipTests dependency:go-offline
 
-# Copy sources and build
-COPY common/src common/src
-COPY auth-service/src auth-service/src
-RUN mvn -pl common,auth-service -am package -DskipTests -q
+# Copy module sources and build only the required modules
+COPY common common
+COPY auth-service auth-service
+RUN mvn -q -f common/pom.xml -DskipTests install
+RUN mvn -q -f auth-service/pom.xml -DskipTests package
 
 # ── Stage 2: Runtime ─────────────────────────────────────────────────────────
 FROM eclipse-temurin:21-jre-alpine

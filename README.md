@@ -78,7 +78,7 @@ Infrastructure:
   PostgreSQL × 5 (one DB per service)
   Apache Kafka + Zookeeper
   Redis (gateway rate limiting)
-  Mailhog (dev SMTP)
+  Mailhog (dev SMTP) / Brevo (prod email delivery)
 ```
 
 ---
@@ -187,7 +187,8 @@ Infrastructure:
   - Consume `mail.transaction-notification` events → send transaction alerts
   - Thymeleaf HTML templates for all email types
   - Dead-Letter Topic (DLT) for failed deliveries after 3 retries
-- **Dev SMTP:** Mailhog (all emails visible at http://localhost:8025)
+  - **Dev SMTP:** Mailhog (all emails visible at http://localhost:8025)
+  - **Prod delivery:** Brevo transactional email API
 
 ---
 
@@ -212,6 +213,7 @@ Infrastructure:
 | **Logging** | Logback + logstash-logback-encoder (structured JSON) |
 | **Rate Limiting** | Redis 7 (via Spring Data Reactive Redis) |
 | **Dev Email** | Mailhog |
+| **Prod Email** | Brevo Transactional Email API |
 
 ---
 

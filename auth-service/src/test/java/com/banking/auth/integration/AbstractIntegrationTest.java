@@ -1,5 +1,9 @@
 package com.banking.auth.integration;
 
+import org.apache.kafka.clients.admin.AdminClient;
+import org.apache.kafka.clients.admin.AdminClientConfig;
+import org.apache.kafka.clients.admin.NewTopic;
+import org.junit.jupiter.api.BeforeAll;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.ActiveProfiles;
@@ -17,6 +21,8 @@ import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.util.Base64;
+import java.util.List;
+import java.util.Map;
 
 @Testcontainers(disabledWithoutDocker = true)
 @ActiveProfiles("test")
@@ -58,6 +64,17 @@ public abstract class AbstractIntegrationTest {
             Files.writeString(testPublicKeyPath, publicPem, StandardCharsets.UTF_8);
         } catch (Exception e) {
             throw new RuntimeException("Failed to generate integration-test RSA key pair", e);
+        }
+    }
+
+    @BeforeAll
+    static void createTopics() throws Exception {
+        try (AdminClient adminClient = AdminClient.create(Map.of(
+                AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers()
+        ))) {
+            adminClient.createTopics(List.of(
+                    new NewTopic("mail.otp", 1, (short) 1)
+            )).all().get();
         }
     }
 
