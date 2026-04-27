@@ -3,8 +3,12 @@ set -euo pipefail
 
 mkdir -p keys
 
-openssl genrsa -out keys/private.pem 2048
-openssl rsa -in keys/private.pem -pubout -out keys/public.pem
+# Generate RSA 2048-bit private key in PKCS#8 format (required by Java KeyFactory / NimbusJwtEncoder)
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out keys/private.pem
 
-echo "RSA key pair generated in ./keys"
+# Extract public key in X.509 SubjectPublicKeyInfo format
+openssl pkey -in keys/private.pem -pubout -out keys/public.pem
 
+echo "RSA key pair generated:"
+echo "  Private key (PKCS#8): ./keys/private.pem"
+echo "  Public key (X.509):   ./keys/public.pem"

@@ -10,7 +10,7 @@ This document breaks the full microservices banking system into **11 incremental
 |---|---|---|
 | 1 | Monorepo Foundation | Maven parent POM, `common` shared library, scaffolded modules |
 | 2 | Docker Infrastructure | PostgreSQL × 5, Kafka, Redis, Mailhog |
-| 3 | Auth Service | Signup, email verify, OTP login, Google OAuth2 login, RSA JWT issuance, JWKS endpoint |
+| 3 | Auth Service | Signup, email verify, OTP login, RSA JWT issuance, JWKS endpoint |
 | 4 | Mail Service | Kafka consumers, Thymeleaf email templates, OTP + transaction emails |
 | 5 | Account Service | Balance management, pessimistic locking, transfer atomicity |
 | 6 | API Gateway | JWT validation, HMAC webhook verification, rate limiting, routing |
@@ -124,7 +124,7 @@ Run `docker compose up postgres kafka redis mailhog` and verify:
 ## Phase 3 — Auth Service
 
 ### What is Being Built
-User signup, email verification via token link, OTP-based login with rate limiting, Google OAuth2 login (authorization code flow), RSA-signed JWT issuance, and `GET /.well-known/jwks.json` endpoint.
+User signup, email verification via token link, OTP-based login with rate limiting, RSA-signed JWT issuance, and `GET /.well-known/jwks.json` endpoint.
 
 ### Why This Order
 Auth is the identity foundation. The API Gateway's JWKS URI points here. Account-service is called by auth after verification. Everything downstream is blocked until auth exists.
@@ -142,7 +142,6 @@ Auth is the identity foundation. The API Gateway's JWKS URI points here. Account
 | **Core** | Lombok |
 | **Core** | Flyway Migration |
 | **Auth-specific** | OAuth2 Resource Server *(brings `NimbusJwtEncoder` + `nimbus-jose-jwt`)* |
-| **Auth-specific** | OAuth2 Client *(for Google login with authorization code flow)* |
 | **Auth-specific** | Spring for Apache Kafka |
 
 > **Add manually to `pom.xml`** (not on start.spring.io):
@@ -211,32 +210,14 @@ Auth is the identity foundation. The API Gateway's JWKS URI points here. Account
 
 11. **Security config** — disable CSRF, `permitAll()` all auth endpoints + `/.well-known/**`; auth-service **issues** JWTs, it does not consume them
 
-12. **Google OAuth2 client config** — add `application.yml` entries for:
-    - `spring.security.oauth2.client.registration.google.client-id`
-    - `spring.security.oauth2.client.registration.google.client-secret`
-    - `spring.security.oauth2.client.registration.google.scope=openid,profile,email`
-    - `spring.security.oauth2.client.registration.google.redirect-uri={baseUrl}/login/oauth2/code/{registrationId}`
-
-13. **Google login flow handlers**:
-    - Add start endpoint (or use default) for `/oauth2/authorization/google`
-    - On callback success, extract Google user info (`sub`, `email`, `email_verified`, `name`)
-    - Find-or-create local user record with `auth_provider=GOOGLE` and store provider subject ID
-
-14. **Unified token issuance** — after Google authentication succeeds, call the same `TokenService` to issue your platform JWT (same claims contract used by OTP login) so API Gateway behavior remains unchanged.
-
-15. **Account provisioning for Google users** — if a new Google user logs in for the first time, create account via account-service (same internal flow used after email verification for local users).
-
 ### Key Design Decisions
 - OTP codes are **BCrypt-hashed** before DB storage — a DB breach cannot expose valid codes
 - Private RSA key **never leaves** this service; only the public JWKS endpoint is exposed
 - Account provisioning is a **synchronous REST call** from auth — auth owns the trigger for account creation
-- Google OAuth2 is treated as an additional authentication method, but auth-service still issues the **same internal JWT format** for all clients (OTP and Google)
 
 ### ✅ Phase 3 Tests
 - **Unit:** `OtpService` rate limit boundary (5th OK, 6th rejected), BCrypt comparison, `TokenService` JWT claims structure and expiry
-- **Unit:** Google OAuth2 success handler maps provider claims correctly, links existing user by email/provider subject, and issues platform JWT
 - **Integration (Testcontainers: Postgres + Kafka):** full signup → verify email → OTP initiate → OTP verify → JWT issued
-- **Integration (WireMock for Google UserInfo/JWKs):** OAuth2 login callback → local user upsert → account provisioning (first login only) → JWT issuance
 
 ---
 
@@ -722,7 +703,6 @@ Builds directly on the synchronous ledger foundation. Kafka + webhook is the mos
 
 12. **`ReconciliationJob`** (`@Scheduled(cron="0 0 2 * * *")`) — find `PENDING` transactions stuck > 2h → log structured alert
 
-
 ### Key Design Decisions
 - **Outbox atomicity:** `WebhookEvent` + `OutboxEvent` saved in one `@Transactional`. If Kafka is down at ingest time, the outbox scheduler will publish when Kafka recovers — **no webhook event ever lost**
 - **Saga compensation:** external transfer failure triggers `releaseHold` — holds never leak
@@ -860,9 +840,6 @@ Cross-cutting concerns are retrofitted cleanly once all features work. Hardening
 | From | To | Protocol | Trigger |
 |---|---|---|---|
 | Frontend | API Gateway | HTTP | All user actions |
-| Frontend (browser) | auth-service | HTTP redirect (via gateway route) | Start Google OAuth2 login (`/oauth2/authorization/google`) |
-| auth-service | Google OAuth2 Provider | HTTPS | Authorization code flow: auth request + token/userinfo exchange |
-| Google OAuth2 Provider | auth-service | HTTPS redirect | OAuth2 callback (`/login/oauth2/code/google`) |
 | API Gateway | auth-service | HTTP (route) | `/auth/**` |
 | API Gateway | ledger-service | HTTP (route) | `/transactions/**` |
 | API Gateway | webhook-service | HTTP (route, HMAC verified) | `/webhooks/**` |
@@ -889,7 +866,7 @@ Cross-cutting concerns are retrofitted cleanly once all features work. Hardening
 | Service | Add These | Remove These from Core |
 |---|---|---|
 | `api-gateway` | Gateway, Spring Reactive Web, OAuth2 Resource Server, Spring Data Reactive Redis | Spring Web, JPA, PostgreSQL Driver, Flyway, Security |
-| `auth-service` | OAuth2 Resource Server, OAuth2 Client, Spring for Apache Kafka | — |
+| `auth-service` | OAuth2 Resource Server, Spring for Apache Kafka | — |
 | `account-service` | *(core only)* | — |
 | `ledger-service` | Spring for Apache Kafka | — |
 | `webhook-service` | Spring for Apache Kafka | — |

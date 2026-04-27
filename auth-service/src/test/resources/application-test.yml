@@ -1,0 +1,17 @@
+spring:
+  data:
+    redis:
+      repositories:
+        enabled: false
+      lettuce:
+        shutdown-timeout: 0ms
+
+logging:
+  level:
+    com.banking.auth.client.AccountServiceClient: OFF
+    io.lettuce.core.protocol.ConnectionWatchdog: ERROR
+    org.apache.kafka.clients: WARN
+    org.apache.kafka.clients.consumer.internals.ConsumerCoordinator: WARN
+    org.apache.kafka.common.metrics.Metrics: WARN
+    org.apache.kafka.common.utils.AppInfoParser: WARN
+

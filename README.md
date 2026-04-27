@@ -1,6 +1,6 @@
-# 🏦 Banking System - Microservices Architecture
+# 🏦 Banking App — Microservices Banking System
 
-A production-grade, event-driven banking microservices system built with Spring Boot 3.5.2, featuring OAuth2 authentication (email + OTP + Google), asynchronous transaction processing, Kafka-based event streaming, and webhook reliability patterns with the Outbox design pattern.
+A production-grade, microservices-based banking platform built with **Spring Boot**, **Spring Cloud Gateway**, **Apache Kafka**, and **PostgreSQL**. The system supports user authentication (email + OTP), single account per user, strongly consistent internal transactions, asynchronous external payment flows, an immutable ledger, and secure HMAC-signed webhooks.
 
 ---
 
@@ -289,6 +289,50 @@ INTERNAL NETWORK (Docker bridge)
 ---
 
 ## Full Workflow Descriptions
+
+### 🔐 0. Authentication Flows
+
+#### Signup + email verification
+```mermaid
+sequenceDiagram
+    participant Frontend
+    participant Gateway
+    participant Auth as auth-service
+    participant Mail as mail-service
+    participant Account as account-service
+
+    Frontend->>Gateway: POST /auth/signup
+    Gateway->>Auth: forward request
+    Auth->>Mail: publish VERIFY_EMAIL event (Kafka)
+    Mail-->>Frontend: verification email
+
+    Frontend->>Gateway: GET /auth/verify-email?token=...
+    Gateway->>Auth: forward request
+    Auth->>Account: provision account
+    Auth-->>Frontend: verified
+```
+
+#### OTP login + logout (access-token-only)
+```mermaid
+sequenceDiagram
+    participant Frontend
+    participant Gateway
+    participant Auth as auth-service
+    participant Mail as mail-service
+
+    Frontend->>Gateway: POST /auth/login/initiate
+    Gateway->>Auth: forward request
+    Auth->>Mail: publish OTP_LOGIN event (Kafka)
+    Mail-->>Frontend: OTP email
+
+    Frontend->>Gateway: POST /auth/login/verify-otp
+    Gateway->>Auth: forward request
+    Auth-->>Frontend: {accessToken, tokenType, expiresIn}
+
+    Frontend->>Gateway: POST /auth/logout
+    Gateway->>Auth: forward request
+    Auth-->>Frontend: 200 logged out
+```
 
 ### 💰 1. Deposit (via Payment Gateway)
 
@@ -901,6 +945,11 @@ docker-compose up --build
 
 ## Environment Variables Reference
 
+Runtime loading model:
+- `docker-compose.yml` reads root `.env` automatically.
+- `auth-service/src/main/resources/application.yml` imports `.env` using `spring.config.import` (root-aware for both monorepo-root and module-root runs).
+- `application.yml` placeholders (`${...}`) map env vars into Spring properties, and `app.*` is bound to `AppProperties` in code.
+
 ```env
 # PostgreSQL
 POSTGRES_USER=banking
@@ -957,6 +1006,7 @@ INTERNAL_SECRET=<generate-random-32-char-string>
 | `GET` | `/auth/verify-email?token=` | Public | — | `200 {message}` |
 | `POST` | `/auth/login/initiate` | Public | `{email}` | `200 {message: "OTP sent"}` |
 | `POST` | `/auth/login/verify-otp` | Public | `{email, otpCode}` | `200 {accessToken, tokenType, expiresIn}` |
+| `POST` | `/auth/logout` | Public | — | `200 {message}` |
 | `GET` | `/.well-known/jwks.json` | Public | — | JWK Set JSON |
 
 ### Ledger Service (`/transactions/**` via Gateway)
