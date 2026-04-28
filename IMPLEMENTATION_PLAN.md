@@ -142,15 +142,17 @@ Auth is the identity foundation. The API Gateway's JWKS URI points here. Account
 | **Core** | Lombok |
 | **Core** | Flyway Migration |
 | **Auth-specific** | OAuth2 Resource Server *(brings `NimbusJwtEncoder` + `nimbus-jose-jwt`)* |
+| **Auth-specific** | Spring Data Redis |
 | **Auth-specific** | Spring for Apache Kafka |
 
 > **Add manually to `pom.xml`** (not on start.spring.io):
 > - `org.mapstruct:mapstruct` + `mapstruct-processor`
 > - `net.logstash.logback:logstash-logback-encoder`
 
-### DB Schema — `auth_db`
+### Persistence Model — `auth_db` + Redis
 
 **`users`**
+
 | Column | Type | Notes |
 |---|---|---|
 | `id` | UUID PK | `gen_random_uuid()` |
@@ -162,6 +164,7 @@ Auth is the identity foundation. The API Gateway's JWKS URI points here. Account
 | `version` | INTEGER | Optimistic lock, DEFAULT 0 |
 
 **`email_verification_tokens`**
+
 | Column | Type | Notes |
 |---|---|---|
 | `id` | UUID PK | |
@@ -170,31 +173,28 @@ Auth is the identity foundation. The API Gateway's JWKS URI points here. Account
 | `expires_at` | TIMESTAMPTZ | +24h from creation |
 | `used` | BOOLEAN | DEFAULT FALSE |
 
-**`otp_codes`**
-| Column | Type | Notes |
-|---|---|---|
-| `id` | UUID PK | |
-| `user_id` | UUID FK→users | ON DELETE CASCADE |
-| `code_hash` | VARCHAR(255) | BCrypt hash of 6-digit code |
-| `expires_at` | TIMESTAMPTZ | +10 min |
-| `used` | BOOLEAN | DEFAULT FALSE |
-| `attempts` | INTEGER | DEFAULT 0; max 5 |
+**Redis key model**
+
+| Key | Value | TTL | Notes |
+|---|---|---|---|
+| `otp:{userId}` | BCrypt hash of 6-digit OTP | 10 min | Overwrites any previous OTP for the user; plaintext OTP is only sent in the Kafka mail event |
+| `otp_rate:{userId}` | Request counter | 15 min | Incremented on every OTP generation request; max 5 requests per window |
 
 ### Step-by-Step Tasks
 
-1. **Flyway migrations** — `V1__create_users.sql`, `V2__create_email_verification_tokens.sql`, `V3__create_otp_codes.sql`
+1. **Flyway migrations** — `V1__create_users.sql`, `V2__create_email_verification_tokens.sql`
 
 2. **`RsaKeyConfig`** — load PEM files from env var paths → build `RSAKey` → expose `NimbusJwtEncoder` bean + `JWKSet` bean
 
-3. **JPA entities** — `User`, `EmailVerificationToken`, `OtpCode` with `@Version` on `User`
+3. **JPA entities** — `User`, `EmailVerificationToken` with `@Version` on `User`
 
 4. **`AuthService`** — signup: BCrypt hash password (strength 12), save user, generate `UUID.randomUUID()` token, save `EmailVerificationToken`, publish `OtpMailEvent{emailType=VERIFY_EMAIL}` to Kafka topic `mail.otp`
 
 5. **`EmailVerificationService`** — find token → validate not expired/used → mark used → set `user.emailVerified=true` → REST `POST /internal/accounts` on account-service to provision account
 
 6. **`OtpService`**:
-   - **Generate:** check rate limit (count `otp_codes` in last 15 min for user, max 5) → generate 6-digit code → BCrypt hash → save → publish `OtpMailEvent{emailType=OTP_LOGIN}`
-   - **Verify:** load latest unused OTP → `BCrypt.checkpw(inputCode, storedHash)` → check `attempts < 5` → mark used
+   - **Generate:** increment Redis counter `otp_rate:{userId}` with 15-minute TTL → reject when count exceeds 5 → generate 6-digit code → BCrypt hash → store in Redis key `otp:{userId}` with 10-minute TTL → publish `OtpMailEvent{emailType=OTP_LOGIN}`
+   - **Verify:** load BCrypt hash from Redis key `otp:{userId}` → `BCrypt.checkpw(inputCode, storedHash)` → delete the Redis key on success for one-time use
 
 7. **`TokenService`** — `issueJwt(userId, email)` using `NimbusJwtEncoder` with claims: `sub`, `email`, `iat`, `exp` (+1h), `iss`
 
@@ -211,13 +211,14 @@ Auth is the identity foundation. The API Gateway's JWKS URI points here. Account
 11. **Security config** — disable CSRF, `permitAll()` all auth endpoints + `/.well-known/**`; auth-service **issues** JWTs, it does not consume them
 
 ### Key Design Decisions
-- OTP codes are **BCrypt-hashed** before DB storage — a DB breach cannot expose valid codes
+- OTP codes are **BCrypt-hashed before Redis storage** — infrastructure access alone cannot expose valid login codes
+- Redis TTLs model OTP expiry and rate-limit windows directly — no cleanup scheduler or `otp_codes` table lifecycle management is required
 - Private RSA key **never leaves** this service; only the public JWKS endpoint is exposed
 - Account provisioning is a **synchronous REST call** from auth — auth owns the trigger for account creation
 
 ### ✅ Phase 3 Tests
-- **Unit:** `OtpService` rate limit boundary (5th OK, 6th rejected), BCrypt comparison, `TokenService` JWT claims structure and expiry
-- **Integration (Testcontainers: Postgres + Kafka):** full signup → verify email → OTP initiate → OTP verify → JWT issued
+- **Unit:** `OtpService` rate limit boundary (5th OK, 6th rejected), BCrypt comparison against Redis-stored hash, `TokenService` JWT claims structure and expiry
+- **Integration (Testcontainers: Postgres + Kafka + Redis):** full signup → verify email → OTP initiate → OTP verify → JWT issued
 
 ---
 
@@ -302,6 +303,7 @@ Auth-service calls account-service after email verification. Ledger-service call
 ### DB Schema — `account_db`
 
 **`accounts`**
+
 | Column | Type | Notes |
 |---|---|---|
 | `id` | UUID PK | |
@@ -455,6 +457,7 @@ Needed before testing Deposit and External Transfer flows in ledger-service. Bui
 ### DB Schema — `mock_db`
 
 **`payment_sessions`**
+
 | Column | Type | Notes |
 |---|---|---|
 | `id` | UUID PK | Session ID used in payment URL |
@@ -465,6 +468,7 @@ Needed before testing Deposit and External Transfer flows in ledger-service. Bui
 | `created_at` | TIMESTAMPTZ | |
 
 **`transfer_sessions`**
+
 | Column | Type | Notes |
 |---|---|---|
 | `id` | UUID PK | Reference ID returned to ledger |
@@ -535,6 +539,7 @@ Ledger is the financial brain. Build sync flows first (no Kafka dependency) to e
 ### DB Schema — `ledger_db`
 
 **`transactions`**
+
 | Column | Type | Notes |
 |---|---|---|
 | `id` | UUID PK | |
@@ -555,6 +560,7 @@ Ledger is the financial brain. Build sync flows first (no Kafka dependency) to e
 | `version` | INTEGER | Optimistic lock, DEFAULT 0 |
 
 **`transaction_events`** *(immutable — INSERT only, never UPDATE/DELETE)*
+
 | Column | Type | Notes |
 |---|---|---|
 | `id` | UUID PK | |
@@ -636,6 +642,7 @@ Builds directly on the synchronous ledger foundation. Kafka + webhook is the mos
 ### DB Schema — `webhook_db`
 
 **`webhook_events`**
+
 | Column | Type | Notes |
 |---|---|---|
 | `id` | UUID PK | |
@@ -649,6 +656,7 @@ Builds directly on the synchronous ledger foundation. Kafka + webhook is the mos
 | `updated_at` | TIMESTAMPTZ | |
 
 **`outbox_events`**
+
 | Column | Type | Notes |
 |---|---|---|
 | `id` | UUID PK | |
@@ -866,7 +874,7 @@ Cross-cutting concerns are retrofitted cleanly once all features work. Hardening
 | Service | Add These | Remove These from Core |
 |---|---|---|
 | `api-gateway` | Gateway, Spring Reactive Web, OAuth2 Resource Server, Spring Data Reactive Redis | Spring Web, JPA, PostgreSQL Driver, Flyway, Security |
-| `auth-service` | OAuth2 Resource Server, Spring for Apache Kafka | — |
+| `auth-service` | OAuth2 Resource Server, Spring Data Redis, Spring for Apache Kafka | — |
 | `account-service` | *(core only)* | — |
 | `ledger-service` | Spring for Apache Kafka | — |
 | `webhook-service` | Spring for Apache Kafka | — |

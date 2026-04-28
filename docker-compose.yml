@@ -161,6 +161,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      account-service:
+        condition: service_healthy
       redis:
         condition: service_healthy
       kafka:
@@ -180,25 +182,31 @@ services:
     restart: on-failure
 
   # Account Service
-  # account-service:
-  #   build:
-  #     context: ./account-service
-  #     dockerfile: Dockerfile
-  #   container_name: banking-account-service
-  #   environment:
-  #     SPRING_APPLICATION_NAME: account-service
-  #     SPRING_DATASOURCE_URL: ${ACCOUNT_DB_URL}
-  #     SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
-  #     SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
-  #     INTERNAL_SECRET: ${INTERNAL_SECRET}
-  #   ports:
-  #     - "8082:8082"
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #   networks:
-  #     - banking-network
-  #   restart: on-failure
+  account-service:
+    build:
+      context: .
+      dockerfile: account-service/Dockerfile
+    container_name: banking-account-service
+    environment:
+      SPRING_APPLICATION_NAME: account-service
+      ACCOUNT_DB_URL: jdbc:postgresql://postgres:5432/account_db
+      POSTGRES_USER: ${POSTGRES_USER:-banking}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secret}
+      INTERNAL_SECRET: ${INTERNAL_SECRET:-dev-internal-secret}
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:8082/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - banking-network
+    restart: on-failure
 
   # Ledger Service
   # ledger-service:
