@@ -1,5 +1,6 @@
 package com.banking.auth.integration;
 
+import com.banking.auth.client.AccountServiceClient;
 import com.banking.auth.entity.AuthProvider;
 import com.banking.auth.entity.User;
 import com.banking.auth.repository.UserRepository;
@@ -10,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -60,6 +62,9 @@ class GoogleOAuth2WireMockIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @MockBean
+    private AccountServiceClient accountServiceClient;
 
     @BeforeEach
     void setUpStubs() {

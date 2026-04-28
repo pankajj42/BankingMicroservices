@@ -1,8 +1,11 @@
 package com.banking.auth.integration;
 
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -20,6 +23,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +52,8 @@ public abstract class AbstractIntegrationTest {
 
     private static Path testPrivateKeyPath;
     private static Path testPublicKeyPath;
+    private static HttpServer accountServiceStub;
+    private static int accountServiceStubPort;
 
     static {
         try {
@@ -64,6 +72,22 @@ public abstract class AbstractIntegrationTest {
             Files.writeString(testPublicKeyPath, publicPem, StandardCharsets.UTF_8);
         } catch (Exception e) {
             throw new RuntimeException("Failed to generate integration-test RSA key pair", e);
+        }
+
+        try {
+            accountServiceStub = HttpServer.create(new InetSocketAddress(0), 0);
+            accountServiceStub.createContext("/internal/accounts", AbstractIntegrationTest::handleAccountCreate);
+            accountServiceStub.start();
+            accountServiceStubPort = accountServiceStub.getAddress().getPort();
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to start account-service test stub", e);
+        }
+    }
+
+    @AfterAll
+    static void shutdownAccountStub() {
+        if (accountServiceStub != null) {
+            accountServiceStub.stop(0);
         }
     }
 
@@ -109,8 +133,27 @@ public abstract class AbstractIntegrationTest {
         // Service URLs used by the app
         registry.add("APP_BASE_URL", () -> "http://localhost:8081");
         registry.add("FRONTEND_URL", () -> "http://localhost:3000");
-        registry.add("ACCOUNT_SERVICE_URL", () -> "http://localhost:65535");
+        registry.add("ACCOUNT_SERVICE_URL", () -> "http://localhost:" + accountServiceStubPort);
         registry.add("INTERNAL_SECRET", () -> "test-internal-secret");
+    }
+
+    private static void handleAccountCreate(HttpExchange exchange) throws IOException {
+        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+            exchange.sendResponseHeaders(405, -1);
+            exchange.close();
+            return;
+        }
+
+        // Drain request body to keep HTTP connections reusable in the test JVM.
+        exchange.getRequestBody().readAllBytes();
+        exchange.getRequestBody().close();
+
+        byte[] response = "{\"success\":true,\"message\":\"Account available\",\"data\":null}".getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
+        exchange.sendResponseHeaders(200, response.length);
+        try (OutputStream os = exchange.getResponseBody()) {
+            os.write(response);
+        }
     }
 
     private static String toPem(String type, byte[] content) {

@@ -155,6 +155,9 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-dummy-google-client-id}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-dummy-google-client-secret}
       ACCOUNT_SERVICE_URL: http://account-service:8082
+      ACCOUNT_SERVICE_RETRY_MAX_ATTEMPTS: ${ACCOUNT_SERVICE_RETRY_MAX_ATTEMPTS:-3}
+      ACCOUNT_SERVICE_RETRY_INITIAL_BACKOFF_MS: ${ACCOUNT_SERVICE_RETRY_INITIAL_BACKOFF_MS:-200}
+      ACCOUNT_SERVICE_RETRY_MULTIPLIER: ${ACCOUNT_SERVICE_RETRY_MULTIPLIER:-2.0}
       INTERNAL_SECRET: ${INTERNAL_SECRET:-dev-internal-secret}
     ports:
       - "8081:8081"
@@ -315,27 +318,40 @@ services:
   #   restart: on-failure
 
   # API Gateway
-  # api-gateway:
-  #   build:
-  #     context: ./api-gateway
-  #     dockerfile: Dockerfile
-  #   container_name: banking-api-gateway
-  #   environment:
-  #     SPRING_APPLICATION_NAME: api-gateway
-  #     SPRING_REDIS_HOST: ${REDIS_HOST}
-  #     SPRING_REDIS_PORT: ${REDIS_PORT}
-  #     JWKS_URI: ${JWKS_URI}
-  #     WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET}
-  #   ports:
-  #     - "8080:8080"
-  #   depends_on:
-  #     redis:
-  #       condition: service_healthy
-  #     auth-service:
-  #       condition: service_healthy
-  #   networks:
-  #     - banking-network
-  #   restart: on-failure
+  api-gateway:
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    container_name: banking-api-gateway
+    environment:
+      SPRING_APPLICATION_NAME: api-gateway
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWKS_URI: http://auth-service:8081/.well-known/jwks.json
+      AUTH_SERVICE_URL: http://auth-service:8081
+      ACCOUNT_SERVICE_URL: http://account-service:8082
+      LEDGER_SERVICE_URL: http://ledger-service:8083
+      WEBHOOK_SERVICE_URL: http://webhook-service:8085
+      WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET:-dev-webhook-secret}
+      INTERNAL_SECRET: ${INTERNAL_SECRET:-dev-internal-secret}
+    ports:
+      - "8080:8080"
+    depends_on:
+      redis:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+      account-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - banking-network
+    restart: on-failure
 
   # Frontend (React SPA)
   # frontend:

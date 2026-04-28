@@ -25,6 +25,9 @@ public class AppProperties {
     @Data
     public static class AccountServiceProperties {
         private String url;
+        private int retryMaxAttempts = 3;
+        private long retryInitialBackoffMs = 200;
+        private double retryMultiplier = 2.0;
     }
 
     @Data

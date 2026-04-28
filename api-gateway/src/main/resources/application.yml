@@ -1,4 +1,59 @@
 spring:
+  config:
+    import: optional:file:.env[.properties],optional:file:../.env[.properties]
   application:
     name: api-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: auth-service
+              uri: ${AUTH_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/auth/**,/.well-known/jwks.json
+            - id: account-me
+              uri: ${ACCOUNT_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/accounts/me
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    rate-limiter: "#{@redisRateLimiter}"
+                    key-resolver: "#{@userKeyResolver}"
+            - id: ledger-transactions
+              uri: ${LEDGER_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/transactions/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    rate-limiter: "#{@redisRateLimiter}"
+                    key-resolver: "#{@userKeyResolver}"
+            - id: webhook-service
+              uri: ${WEBHOOK_SERVICE_URL:http://localhost:8085}
+              predicates:
+                - Path=/webhooks/**
 
+server:
+  port: 8080
+
+app:
+  internal-secret: ${INTERNAL_SECRET:dev-internal-secret}
+  webhook-hmac-secret: ${WEBHOOK_HMAC_SECRET:dev-webhook-secret}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

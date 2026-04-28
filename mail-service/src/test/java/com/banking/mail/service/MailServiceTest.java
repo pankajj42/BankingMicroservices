@@ -80,7 +80,7 @@ class MailServiceTest {
                 .transactionId("txn-100")
                 .type("DEPOSIT")
                 .amount("10.00")
-                .currency("USD")
+                .currency("INR")
                 .status("COMPLETED")
                 .timestamp(Instant.now())
                 .build();

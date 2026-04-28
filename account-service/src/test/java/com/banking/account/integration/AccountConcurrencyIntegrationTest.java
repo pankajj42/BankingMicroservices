@@ -36,19 +36,19 @@ class AccountConcurrencyIntegrationTest extends AbstractIntegrationTest {
     void concurrentCredits_reachExpectedFinalBalance() {
         Account account = accountService.createAccount(UUID.randomUUID());
 
-        runConcurrently(100, () -> accountService.credit(account.getId(), amount("1.0000")));
+        runConcurrently(100, () -> accountService.credit(account.getId(), amount("1.00")));
 
         Account updated = accountRepository.findById(account.getId()).orElseThrow();
-        assertThat(updated.getAvailableBalance()).isEqualByComparingTo("100.0000");
-        assertThat(updated.getHeldBalance()).isEqualByComparingTo("0.0000");
+        assertThat(updated.getAvailableBalance()).isEqualByComparingTo("100.00");
+        assertThat(updated.getHeldBalance()).isEqualByComparingTo("0.00");
     }
 
     @Test
     void bidirectionalTransfers_doNotDeadlockAndPreserveBalances() {
         Account accountA = accountService.createAccount(UUID.randomUUID());
         Account accountB = accountService.createAccount(UUID.randomUUID());
-        accountService.credit(accountA.getId(), amount("100.0000"));
-        accountService.credit(accountB.getId(), amount("100.0000"));
+        accountService.credit(accountA.getId(), amount("100.00"));
+        accountService.credit(accountB.getId(), amount("100.00"));
 
         List<Runnable> tasks = new ArrayList<>();
         for (int i = 0; i < 50; i++) {
@@ -61,10 +61,10 @@ class AccountConcurrencyIntegrationTest extends AbstractIntegrationTest {
         Account updatedA = accountRepository.findById(accountA.getId()).orElseThrow();
         Account updatedB = accountRepository.findById(accountB.getId()).orElseThrow();
 
-        assertThat(updatedA.getAvailableBalance()).isEqualByComparingTo("100.0000");
-        assertThat(updatedB.getAvailableBalance()).isEqualByComparingTo("100.0000");
-        assertThat(updatedA.getHeldBalance()).isEqualByComparingTo("0.0000");
-        assertThat(updatedB.getHeldBalance()).isEqualByComparingTo("0.0000");
+        assertThat(updatedA.getAvailableBalance()).isEqualByComparingTo("100.00");
+        assertThat(updatedB.getAvailableBalance()).isEqualByComparingTo("100.00");
+        assertThat(updatedA.getHeldBalance()).isEqualByComparingTo("0.00");
+        assertThat(updatedB.getHeldBalance()).isEqualByComparingTo("0.00");
     }
 
     private void runConcurrently(int taskCount, Runnable task) {
@@ -133,7 +133,7 @@ class AccountConcurrencyIntegrationTest extends AbstractIntegrationTest {
 
         @Override
         public void run() {
-            accountService.transfer(fromId, toId, amount("1.0000"));
+            accountService.transfer(fromId, toId, amount("1.00"));
         }
     }
 }

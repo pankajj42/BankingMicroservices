@@ -1,5 +1,6 @@
 package com.banking.auth.integration;
 
+import com.banking.auth.client.AccountServiceClient;
 import com.banking.auth.entity.AuthProvider;
 import com.banking.auth.entity.User;
 import com.banking.auth.repository.UserRepository;
@@ -7,6 +8,7 @@ import com.banking.auth.security.GoogleOAuth2SuccessHandler;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -17,9 +19,14 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @SpringBootTest
 class GoogleOAuth2SuccessHandlerIntegrationTest extends AbstractIntegrationTest {
+
+    @MockBean
+    private AccountServiceClient accountServiceClient;
 
     @Autowired
     private GoogleOAuth2SuccessHandler successHandler;
@@ -58,6 +65,7 @@ class GoogleOAuth2SuccessHandlerIntegrationTest extends AbstractIntegrationTest 
         assertThat(redirected).contains("/oauth2/callback?token=");
         assertThat(redirected).doesNotContain("refreshToken=");
         assertThat(response.getHeaders("Set-Cookie")).isEmpty();
+        verify(accountServiceClient).createAccount(user.getId());
     }
 
     @Test
@@ -99,6 +107,7 @@ class GoogleOAuth2SuccessHandlerIntegrationTest extends AbstractIntegrationTest 
         assertThat(redirected).contains("/oauth2/callback?token=");
         assertThat(redirected).doesNotContain("refreshToken=");
         assertThat(response.getHeaders("Set-Cookie")).isEmpty();
+        verifyNoInteractions(accountServiceClient);
     }
 }
 

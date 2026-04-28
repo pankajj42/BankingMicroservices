@@ -110,7 +110,7 @@ class MailDeliveryIntegrationTest {
                 .transactionId("txn-123")
                 .type("DEPOSIT")
                 .amount("250.00")
-                .currency("USD")
+                .currency("INR")
                 .status("COMPLETED")
                 .timestamp(Instant.now())
                 .build();

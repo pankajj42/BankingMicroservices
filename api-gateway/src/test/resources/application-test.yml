@@ -1,0 +1,45 @@
+spring:
+  data:
+    redis:
+      host: localhost
+      port: 6370
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: http://localhost:8089/.well-known/jwks.json
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: auth-service
+              uri: http://localhost:8089
+              predicates:
+                - Path=/auth/**,/.well-known/jwks.json
+            - id: account-me
+              uri: http://localhost:8089
+              predicates:
+                - Path=/accounts/me
+            - id: ledger-transactions
+              uri: http://localhost:8089
+              predicates:
+                - Path=/transactions/**
+            - id: webhook-service
+              uri: http://localhost:8089
+              predicates:
+                - Path=/webhooks/**
+
+server:
+  port: 0
+
+app:
+  internal-secret: test-internal-secret
+  webhook-hmac-secret: test-webhook-secret
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+

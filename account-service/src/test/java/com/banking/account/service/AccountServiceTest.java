@@ -44,9 +44,9 @@ class AccountServiceTest {
         account = Account.builder()
                 .id(accountId)
                 .userId(UUID.randomUUID())
-                .availableBalance(amount("100.0000"))
-                .heldBalance(amount("10.0000"))
-                .currency("USD")
+                .availableBalance(amount("100.00"))
+                .heldBalance(amount("10.00"))
+                .currency("INR")
                 .status(AccountStatus.ACTIVE)
                 .version(0)
                 .build();
@@ -56,17 +56,17 @@ class AccountServiceTest {
     void debit_reducesAvailableBalance() {
         when(accountRepository.findByIdForUpdate(accountId)).thenReturn(Optional.of(account));
 
-        Account updated = accountService.debit(accountId, amount("25.0000"));
+        Account updated = accountService.debit(accountId, amount("25.00"));
 
-        assertThat(updated.getAvailableBalance()).isEqualByComparingTo("75.0000");
-        assertThat(updated.getHeldBalance()).isEqualByComparingTo("10.0000");
+        assertThat(updated.getAvailableBalance()).isEqualByComparingTo("75.00");
+        assertThat(updated.getHeldBalance()).isEqualByComparingTo("10.00");
     }
 
     @Test
     void debit_throwsWhenBalanceIsInsufficient() {
         when(accountRepository.findByIdForUpdate(accountId)).thenReturn(Optional.of(account));
 
-        assertThatThrownBy(() -> accountService.debit(accountId, amount("1000.0000")))
+        assertThatThrownBy(() -> accountService.debit(accountId, amount("1000.00")))
                 .isInstanceOf(InsufficientFundsException.class)
                 .hasMessageContaining("Insufficient available balance");
     }
@@ -75,26 +75,26 @@ class AccountServiceTest {
     void reserve_movesMoneyFromAvailableToHeld() {
         when(accountRepository.findByIdForUpdate(accountId)).thenReturn(Optional.of(account));
 
-        Account updated = accountService.reserve(accountId, amount("20.0000"));
+        Account updated = accountService.reserve(accountId, amount("20.00"));
 
-        assertThat(updated.getAvailableBalance()).isEqualByComparingTo("80.0000");
-        assertThat(updated.getHeldBalance()).isEqualByComparingTo("30.0000");
+        assertThat(updated.getAvailableBalance()).isEqualByComparingTo("80.00");
+        assertThat(updated.getHeldBalance()).isEqualByComparingTo("30.00");
     }
 
     @Test
     void transfer_locksAccountsInDeterministicOrder() {
         UUID lowId = new UUID(0L, 1L);
         UUID highId = new UUID(0L, 2L);
-        Account low = account(lowId, amount("100.0000"));
-        Account high = account(highId, amount("50.0000"));
+        Account low = account(lowId, amount("100.00"));
+        Account high = account(highId, amount("50.00"));
 
         when(accountRepository.findByIdForUpdate(lowId)).thenReturn(Optional.of(low));
         when(accountRepository.findByIdForUpdate(highId)).thenReturn(Optional.of(high));
 
-        AccountService.TransferResult result = accountService.transfer(highId, lowId, amount("10.0000"));
+        AccountService.TransferResult result = accountService.transfer(highId, lowId, amount("10.00"));
 
-        assertThat(result.fromAccount().getAvailableBalance()).isEqualByComparingTo("40.0000");
-        assertThat(result.toAccount().getAvailableBalance()).isEqualByComparingTo("110.0000");
+        assertThat(result.fromAccount().getAvailableBalance()).isEqualByComparingTo("40.00");
+        assertThat(result.toAccount().getAvailableBalance()).isEqualByComparingTo("110.00");
         InOrder inOrder = inOrder(accountRepository);
         inOrder.verify(accountRepository).findByIdForUpdate(lowId);
         inOrder.verify(accountRepository).findByIdForUpdate(highId);
@@ -110,12 +110,12 @@ class AccountServiceTest {
     }
 
     @Test
-    void credit_rejectsMoreThanFourDecimalPlaces() {
+    void credit_rejectsMoreThanTwoDecimalPlaces() {
         when(accountRepository.findByIdForUpdate(accountId)).thenReturn(Optional.of(account));
 
         assertThatThrownBy(() -> accountService.credit(accountId, new BigDecimal("1.00001")))
                 .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("4 decimal places");
+                .hasMessageContaining("2 decimal places");
     }
 
     private Account account(UUID id, BigDecimal availableBalance) {
@@ -123,8 +123,8 @@ class AccountServiceTest {
                 .id(id)
                 .userId(UUID.randomUUID())
                 .availableBalance(availableBalance)
-                .heldBalance(amount("0.0000"))
-                .currency("USD")
+                .heldBalance(amount("0.00"))
+                .currency("INR")
                 .status(AccountStatus.ACTIVE)
                 .version(0)
                 .build();

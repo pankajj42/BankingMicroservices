@@ -308,9 +308,9 @@ Auth-service calls account-service after email verification. Ledger-service call
 |---|---|---|
 | `id` | UUID PK | |
 | `user_id` | UUID UNIQUE | 1:1 with user |
-| `available_balance` | DECIMAL(19,4) | CHECK >= 0 |
-| `held_balance` | DECIMAL(19,4) | CHECK >= 0 |
-| `currency` | VARCHAR(3) | DEFAULT 'USD' |
+| `available_balance` | DECIMAL(19,2) | CHECK >= 0 |
+| `held_balance` | DECIMAL(19,2) | CHECK >= 0 |
+| `currency` | VARCHAR(3) | DEFAULT 'INR' |
 | `status` | VARCHAR(20) | ACTIVE / SUSPENDED / CLOSED |
 | `created_at` | TIMESTAMPTZ | |
 | `updated_at` | TIMESTAMPTZ | |
@@ -461,7 +461,7 @@ Needed before testing Deposit and External Transfer flows in ledger-service. Bui
 | Column | Type | Notes |
 |---|---|---|
 | `id` | UUID PK | Session ID used in payment URL |
-| `amount` | DECIMAL(19,4) | |
+| `amount` | DECIMAL(19,2) | |
 | `currency` | VARCHAR(3) | |
 | `return_url` | VARCHAR(500) | Frontend redirect after payment |
 | `status` | VARCHAR(20) | PENDING / SUCCESS / FAILED |
@@ -474,7 +474,7 @@ Needed before testing Deposit and External Transfer flows in ledger-service. Bui
 | `id` | UUID PK | Reference ID returned to ledger |
 | `from_account_ref` | VARCHAR(255) | |
 | `to_account_ref` | VARCHAR(255) | |
-| `amount` | DECIMAL(19,4) | |
+| `amount` | DECIMAL(19,2) | |
 | `currency` | VARCHAR(3) | |
 | `status` | VARCHAR(20) | PENDING / SUCCESS / FAILED |
 | `created_at` | TIMESTAMPTZ | |
@@ -548,8 +548,8 @@ Ledger is the financial brain. Build sync flows first (no Kafka dependency) to e
 | `user_id` | UUID | |
 | `type` | VARCHAR(30) | DEPOSIT / WITHDRAW / TRANSFER_INTERNAL / TRANSFER_EXTERNAL_OUT / TRANSFER_EXTERNAL_IN |
 | `status` | VARCHAR(30) | PENDING / PROCESSING / PROCESSING_EXTERNAL / COMPLETED / FAILED / EXPIRED |
-| `amount` | DECIMAL(19,4) | CHECK > 0 |
-| `currency` | VARCHAR(3) | DEFAULT 'USD' |
+| `amount` | DECIMAL(19,2) | CHECK > 0 |
+| `currency` | VARCHAR(3) | DEFAULT 'INR' |
 | `description` | VARCHAR(500) | |
 | `target_account_id` | UUID | For internal transfers |
 | `partner_reference_id` | VARCHAR(255) | External bank / mock session reference |
