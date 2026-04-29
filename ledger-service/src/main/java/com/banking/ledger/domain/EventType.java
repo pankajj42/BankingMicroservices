@@ -1,0 +1,14 @@
+package com.banking.ledger.domain;
+
+public enum EventType {
+    CREATED,
+    STATUS_CHANGED,
+    ACCOUNT_DEBITED,
+    ACCOUNT_CREDITED,
+    HOLD_RESERVED,
+    HOLD_RELEASED,
+    HOLD_FINALIZED,
+    PAYMENT_SESSION_CREATED,
+    EXTERNAL_TRANSFER_INITIATED
+}
+
