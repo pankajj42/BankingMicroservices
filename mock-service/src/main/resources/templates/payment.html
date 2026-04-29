@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mock Payment Gateway</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 2rem; background: #f7f7f7; }
+        .card { max-width: 460px; margin: 0 auto; padding: 1.5rem; background: #fff; border-radius: 8px; box-shadow: 0 2px 12px rgba(0,0,0,0.08); }
+        h1 { margin-top: 0; font-size: 1.3rem; }
+        .meta { margin: 0.5rem 0; color: #444; }
+        .actions { margin-top: 1.5rem; display: flex; gap: 0.75rem; }
+        button { padding: 0.6rem 1rem; border: 0; border-radius: 6px; cursor: pointer; font-weight: 600; }
+        .pay { background: #1166ff; color: white; }
+        .cancel { background: #dcdcdc; color: #222; }
+        .done { margin-top: 1rem; font-weight: 600; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <h1>Mock Payment Gateway</h1>
+    <p class="meta" th:text="'Session: ' + ${session.id}"></p>
+    <p class="meta" th:text="'Amount: ' + ${session.amount} + ' ' + ${session.currency}"></p>
+    <p class="meta" th:text="'Status: ' + ${session.status}"></p>
+
+    <div class="actions" th:if="${pending}">
+        <form th:action="@{/mock/payment/{id}/pay(id=${session.id})}" method="post">
+            <button class="pay" type="submit">Pay now</button>
+        </form>
+        <form th:action="@{/mock/payment/{id}/cancel(id=${session.id})}" method="post">
+            <button class="cancel" type="submit">Cancel</button>
+        </form>
+    </div>
+
+    <p class="done" th:if="${!pending}">This session is already finalized.</p>
+</div>
+</body>
+</html>
+

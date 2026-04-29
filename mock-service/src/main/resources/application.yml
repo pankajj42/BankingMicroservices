@@ -1,4 +1,44 @@
+server:
+  port: 8090
+
 spring:
+  config:
+    import: optional:file:.env[.properties],optional:file:../.env[.properties]
   application:
     name: mock-service
+  datasource:
+    url: ${MOCK_DB_URL:jdbc:postgresql://localhost:5432/mock_db}
+    username: ${POSTGRES_USER:banking}
+    password: ${POSTGRES_PASSWORD:secret}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 30000
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+  flyway:
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
+app:
+  gateway-url: ${GATEWAY_URL:http://localhost:8080}
+  public-base-url: ${MOCK_SERVICE_URL:http://localhost:8090}
+  webhook-hmac-secret: ${WEBHOOK_HMAC_SECRET:dev-webhook-secret}
+  transfer:
+    min-delay-ms: ${MOCK_TRANSFER_MIN_DELAY_MS:3000}
+    max-delay-ms: ${MOCK_TRANSFER_MAX_DELAY_MS:5000}
+    success-probability: ${MOCK_TRANSFER_SUCCESS_PROBABILITY:1.0}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
 

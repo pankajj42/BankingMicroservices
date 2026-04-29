@@ -295,27 +295,36 @@ services:
     restart: on-failure
 
   # Mock Service (Payment Gateway & External Bank Simulator)
-  # mock-service:
-  #   build:
-  #     context: ./mock-service
-  #     dockerfile: Dockerfile
-  #   container_name: banking-mock-service
-  #   environment:
-  #     SPRING_APPLICATION_NAME: mock-service
-  #     SPRING_DATASOURCE_URL: ${MOCK_DB_URL}
-  #     SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
-  #     SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
-  #     WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET}
-  #     WEBHOOK_SERVICE_URL: ${WEBHOOK_SERVICE_URL}
-  #     GATEWAY_URL: ${GATEWAY_URL}
-  #   ports:
-  #     - "8090:8090"
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #   networks:
-  #     - banking-network
-  #   restart: on-failure
+  mock-service:
+    build:
+      context: .
+      dockerfile: mock-service/Dockerfile
+    container_name: banking-mock-service
+    environment:
+      SPRING_APPLICATION_NAME: mock-service
+      MOCK_DB_URL: jdbc:postgresql://postgres:5432/mock_db
+      POSTGRES_USER: ${POSTGRES_USER:-banking}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secret}
+      WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET:-dev-webhook-secret}
+      GATEWAY_URL: http://api-gateway:8080
+      MOCK_SERVICE_URL: http://mock-service:8090
+      MOCK_TRANSFER_MIN_DELAY_MS: ${MOCK_TRANSFER_MIN_DELAY_MS:-3000}
+      MOCK_TRANSFER_MAX_DELAY_MS: ${MOCK_TRANSFER_MAX_DELAY_MS:-5000}
+      MOCK_TRANSFER_SUCCESS_PROBABILITY: ${MOCK_TRANSFER_SUCCESS_PROBABILITY:-1.0}
+    ports:
+      - "8090:8090"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:8090/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - banking-network
+    restart: on-failure
 
   # API Gateway
   api-gateway:
