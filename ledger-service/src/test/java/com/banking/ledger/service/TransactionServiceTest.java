@@ -52,6 +52,9 @@ class TransactionServiceTest {
     private DepositService depositService;
 
     @Mock
+    private ExternalTransferService externalTransferService;
+
+    @Mock
     private AppProperties appProperties;
 
     @InjectMocks
@@ -94,7 +97,7 @@ class TransactionServiceTest {
         when(transactionRepository.findByIdempotencyKey(idempotencyKey)).thenReturn(Optional.of(existing));
 
         TransactionService.CreateResult result = transactionService.create(userId, idempotencyKey,
-                new CreateTransactionRequest(TransactionType.WITHDRAW, new BigDecimal("10.00"), "INR", "desc", null, null, null));
+                new CreateTransactionRequest(TransactionType.WITHDRAW, new BigDecimal("10.00"), "INR", "desc", null, null, null, null));
 
         assertThat(result.replayed()).isTrue();
         assertThat(result.transaction().getId()).isEqualTo(existing.getId());
@@ -103,8 +106,8 @@ class TransactionServiceTest {
     @Test
     void create_rejectsUnsupportedTypeInPhase8() {
         assertThatThrownBy(() -> transactionService.create(userId, "idem-1",
-                new CreateTransactionRequest(TransactionType.TRANSFER_EXTERNAL_OUT, new BigDecimal("10.00"), "INR", "desc", null, null, null)))
+                new CreateTransactionRequest(TransactionType.TRANSFER_EXTERNAL_IN, new BigDecimal("10.00"), "INR", "desc", null, null, null, null)))
                 .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("Phase 8");
+                .hasMessageContaining("Unsupported transaction type");
     }
 }

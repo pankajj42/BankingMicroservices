@@ -17,10 +17,30 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class TransactionStateMachine {
 
+    /**
+     * ✅ FIXED: Added terminal states with no transitions
+     *
+     * State transition rules:
+     * PENDING        → {PROCESSING, FAILED}
+     * PROCESSING     → {COMPLETED, PROCESSING_EXTERNAL, FAILED}
+     * PROCESSING_EXT → {COMPLETED, FAILED, EXPIRED}
+     * COMPLETED      → {} (terminal, no transitions allowed)
+     * FAILED         → {} (terminal, no transitions allowed)
+     * EXPIRED        → {} (terminal, no transitions allowed)
+     *
+     * Terminal states prevent:
+     * - Duplicate webhook processing (idempotency)
+     * - Invalid state transitions
+     * - Double compensation (e.g., release hold twice)
+     */
     static final Map<TransactionStatus, Set<TransactionStatus>> ALLOWED_TRANSITIONS = Map.of(
             TransactionStatus.PENDING, Set.of(TransactionStatus.PROCESSING, TransactionStatus.FAILED),
             TransactionStatus.PROCESSING, Set.of(TransactionStatus.COMPLETED, TransactionStatus.PROCESSING_EXTERNAL, TransactionStatus.FAILED),
-            TransactionStatus.PROCESSING_EXTERNAL, Set.of(TransactionStatus.COMPLETED, TransactionStatus.FAILED, TransactionStatus.EXPIRED)
+            TransactionStatus.PROCESSING_EXTERNAL, Set.of(TransactionStatus.COMPLETED, TransactionStatus.FAILED, TransactionStatus.EXPIRED),
+            // Terminal states have no allowed transitions
+            TransactionStatus.COMPLETED, Set.of(),
+            TransactionStatus.FAILED, Set.of(),
+            TransactionStatus.EXPIRED, Set.of()
     );
 
     private final TransactionRepository transactionRepository;
@@ -29,6 +49,7 @@ public class TransactionStateMachine {
     public Transaction transition(Transaction transaction, TransactionStatus newStatus, Map<String, Object> payload) {
         TransactionStatus oldStatus = transaction.getStatus();
         Set<TransactionStatus> allowed = ALLOWED_TRANSITIONS.getOrDefault(oldStatus, Set.of());
+
         if (!allowed.contains(newStatus)) {
             throw new IllegalStateTransitionException(
                     "Invalid transaction status transition: " + oldStatus + " -> " + newStatus);

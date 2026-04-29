@@ -62,6 +62,78 @@ public class AccountServiceClient {
         return response.getData();
     }
 
+    public AccountDto credit(UUID accountId, BigDecimal amount, String internalSecret) {
+        ApiResponse<AccountDto> response = accountServiceRestClient.post()
+                .uri("/internal/accounts/{id}/credit", accountId)
+                .header("X-Internal-Secret", internalSecret)
+                .body(new AmountRequest(amount))
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (request, clientResponse) -> {
+                    throw new DownstreamServiceException(clientResponse.getStatusCode(),
+                            "Account credit failed for account " + accountId);
+                })
+                .body(ACCOUNT_RESPONSE);
+
+        if (response == null || !response.isSuccess() || response.getData() == null) {
+            throw new DownstreamServiceException(HttpStatusCode.valueOf(502), "Invalid account-service response");
+        }
+        return response.getData();
+    }
+
+    public AccountDto reserve(UUID accountId, BigDecimal amount, String internalSecret) {
+        ApiResponse<AccountDto> response = accountServiceRestClient.post()
+                .uri("/internal/accounts/{id}/reserve", accountId)
+                .header("X-Internal-Secret", internalSecret)
+                .body(new AmountRequest(amount))
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (request, clientResponse) -> {
+                    throw new DownstreamServiceException(clientResponse.getStatusCode(),
+                            "Account reserve failed for account " + accountId);
+                })
+                .body(ACCOUNT_RESPONSE);
+
+        if (response == null || !response.isSuccess() || response.getData() == null) {
+            throw new DownstreamServiceException(HttpStatusCode.valueOf(502), "Invalid account-service response");
+        }
+        return response.getData();
+    }
+
+    public AccountDto releaseHold(UUID accountId, BigDecimal amount, String internalSecret) {
+        ApiResponse<AccountDto> response = accountServiceRestClient.post()
+                .uri("/internal/accounts/{id}/release-hold", accountId)
+                .header("X-Internal-Secret", internalSecret)
+                .body(new AmountRequest(amount))
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (request, clientResponse) -> {
+                    throw new DownstreamServiceException(clientResponse.getStatusCode(),
+                            "Release hold failed for account " + accountId);
+                })
+                .body(ACCOUNT_RESPONSE);
+
+        if (response == null || !response.isSuccess() || response.getData() == null) {
+            throw new DownstreamServiceException(HttpStatusCode.valueOf(502), "Invalid account-service response");
+        }
+        return response.getData();
+    }
+
+    public AccountDto finalizeHold(UUID accountId, BigDecimal amount, String internalSecret) {
+        ApiResponse<AccountDto> response = accountServiceRestClient.post()
+                .uri("/internal/accounts/{id}/finalize-hold", accountId)
+                .header("X-Internal-Secret", internalSecret)
+                .body(new AmountRequest(amount))
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (request, clientResponse) -> {
+                    throw new DownstreamServiceException(clientResponse.getStatusCode(),
+                            "Finalize hold failed for account " + accountId);
+                })
+                .body(ACCOUNT_RESPONSE);
+
+        if (response == null || !response.isSuccess() || response.getData() == null) {
+            throw new DownstreamServiceException(HttpStatusCode.valueOf(502), "Invalid account-service response");
+        }
+        return response.getData();
+    }
+
     public TransferResponseDto transfer(UUID fromAccountId, UUID toAccountId, BigDecimal amount, String internalSecret) {
         ApiResponse<TransferResponseDto> response = accountServiceRestClient.post()
                 .uri("/internal/accounts/transfer")
@@ -80,4 +152,3 @@ public class AccountServiceClient {
         return response.getData();
     }
 }
-

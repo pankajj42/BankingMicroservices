@@ -36,9 +36,10 @@ public class TransactionService {
     private final WithdrawalService withdrawalService;
     private final InternalTransferService internalTransferService;
     private final DepositService depositService;
+    private final ExternalTransferService externalTransferService;
     private final AppProperties appProperties;
 
-    public CreateResult create(UUID userId, String idempotencyKey, CreateTransactionRequest request) {
+    public CreateResult create(UUID userId, String userEmail, String idempotencyKey, CreateTransactionRequest request) {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new BusinessException("Idempotency-Key header is required");
         }
@@ -47,7 +48,7 @@ public class TransactionService {
         if (request.type() == TransactionType.TRANSFER_INTERNAL && account.id().equals(request.targetAccountId())) {
             throw new BusinessException("Source and destination accounts must be different");
         }
-        Transaction transaction = buildInitialTransaction(userId, idempotencyKey, account.id(), request);
+        Transaction transaction = buildInitialTransaction(userId, userEmail, idempotencyKey, account.id(), request);
 
         try {
             transaction = transactionRepository.save(transaction);
@@ -66,10 +67,16 @@ public class TransactionService {
             case WITHDRAW -> transactionRepository.save(withdrawalService.execute(transaction));
             case TRANSFER_INTERNAL -> transactionRepository.save(internalTransferService.execute(transaction));
             case DEPOSIT -> transactionRepository.save(depositService.execute(transaction, resolveReturnUrl(request)));
-            default -> throw new BusinessException("Unsupported transaction type in Phase 8: " + transaction.getType());
+            case TRANSFER_EXTERNAL_OUT -> transactionRepository.save(
+                    externalTransferService.execute(transaction, request.externalAccountRef()));
+            default -> throw new BusinessException("Unsupported transaction type in API create: " + transaction.getType());
         };
 
         return new CreateResult(processed, false);
+    }
+
+    public CreateResult create(UUID userId, String idempotencyKey, CreateTransactionRequest request) {
+        return create(userId, null, idempotencyKey, request);
     }
 
     public Page<Transaction> list(UUID userId, TransactionType type, TransactionStatus status, Pageable pageable) {
@@ -90,9 +97,14 @@ public class TransactionService {
                 .orElseThrow(() -> new ResourceNotFoundException("Transaction not found: " + transactionId));
     }
 
-    private Transaction buildInitialTransaction(UUID userId, String idempotencyKey, UUID accountId, CreateTransactionRequest request) {
+    private Transaction buildInitialTransaction(UUID userId, String userEmail, String idempotencyKey, UUID accountId, CreateTransactionRequest request) {
         TransactionType type = Objects.requireNonNull(request.type(), "Transaction type is required");
         validateRequestForType(request);
+
+        Map<String, Object> metadata = new java.util.HashMap<>();
+        if (userEmail != null && !userEmail.isBlank()) {
+            metadata.put("userEmail", userEmail);
+        }
 
         return Transaction.builder()
                 .idempotencyKey(idempotencyKey)
@@ -105,6 +117,7 @@ public class TransactionService {
                 .description(request.description())
                 .targetAccountId(request.targetAccountId())
                 .callbackUrl(request.callbackUrl())
+                .metadata(metadata)
                 .build();
     }
 
@@ -117,9 +130,16 @@ public class TransactionService {
         if (type == TransactionType.DEPOSIT && (request.returnUrl() == null || request.returnUrl().isBlank())) {
             throw new BusinessException("returnUrl is required for DEPOSIT");
         }
+        if (type == TransactionType.TRANSFER_EXTERNAL_OUT
+                && (request.externalAccountRef() == null || request.externalAccountRef().isBlank())) {
+            throw new BusinessException("externalAccountRef is required for TRANSFER_EXTERNAL_OUT");
+        }
 
-        if (type != TransactionType.DEPOSIT && type != TransactionType.WITHDRAW && type != TransactionType.TRANSFER_INTERNAL) {
-            throw new BusinessException("Only DEPOSIT, WITHDRAW and TRANSFER_INTERNAL are available in Phase 8");
+        if (type != TransactionType.DEPOSIT
+                && type != TransactionType.WITHDRAW
+                && type != TransactionType.TRANSFER_INTERNAL
+                && type != TransactionType.TRANSFER_EXTERNAL_OUT) {
+            throw new BusinessException("Unsupported transaction type for this endpoint");
         }
     }
 

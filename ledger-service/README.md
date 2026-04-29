@@ -1,6 +1,6 @@
-# Ledger Service (Phase 8)
+# Ledger Service (Phase 8 + Phase 9)
 
-This module implements Phase 8 synchronous ledger flows for the banking app.
+This module now includes synchronous + asynchronous ledger orchestration.
 
 ## What is implemented
 
@@ -10,7 +10,14 @@ This module implements Phase 8 synchronous ledger flows for the banking app.
 - Synchronous flows:
   - `WITHDRAW` -> debit account -> `COMPLETED` (or `FAILED`).
   - `TRANSFER_INTERNAL` -> atomic transfer via account-service -> `COMPLETED` (or `FAILED`).
-  - `DEPOSIT` (leg 1) -> create mock payment session -> remains `PENDING` with `metadata.paymentUrl`.
+  - `DEPOSIT` leg-1 -> create mock payment session and keep transaction pending.
+- Asynchronous flows:
+  - `TRANSFER_EXTERNAL_OUT` -> reserve hold -> mock initiate -> `PROCESSING_EXTERNAL`.
+  - Kafka consumer for `webhook.incoming` with manual acknowledgment.
+  - Webhook processing for `DEPOSIT_SUCCESS`, `DEPOSIT_FAILURE`, `TRANSFER_SUCCESS`, `TRANSFER_FAILURE`, `INCOMING_TRANSFER`.
+  - Saga compensation on transfer failure via hold release.
+  - Notification producer to `mail.transaction-notification` for terminal statuses.
+  - Expiry and reconciliation scheduled jobs.
 - Query APIs:
   - `GET /transactions`
   - `GET /transactions/{id}`
@@ -19,9 +26,9 @@ This module implements Phase 8 synchronous ledger flows for the banking app.
 ## API Notes
 
 - Protected endpoints require authentication (resource server configured via JWKS URI).
-- Requests are scoped by `X-User-Id` header (injected by gateway after JWT validation).
-- `POST /transactions` requires `Idempotency-Key` header.
-- Duplicate idempotency requests return `200 OK` with the existing transaction.
+- Requests are scoped by `X-User-Id` header (set by gateway).
+- `POST /transactions` requires `Idempotency-Key`.
+- Duplicate idempotency requests return `200 OK` with existing transaction.
 
 ## Quick Run
 
@@ -38,4 +45,3 @@ Push-Location "D:\Programming\Java Backend Live\SpringProjects\banking-app"
 mvn -pl ledger-service test
 Pop-Location
 ```
-

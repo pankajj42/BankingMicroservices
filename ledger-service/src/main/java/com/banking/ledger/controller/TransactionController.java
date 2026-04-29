@@ -29,10 +29,11 @@ public class TransactionController {
     @PostMapping
     public ResponseEntity<ApiResponse<TransactionResponse>> create(
             @RequestHeader("X-User-Id") UUID userId,
+            @RequestHeader(value = "X-User-Email", required = false) String userEmail,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @Valid @RequestBody CreateTransactionRequest request
     ) {
-        TransactionService.CreateResult result = transactionService.create(userId, idempotencyKey, request);
+        TransactionService.CreateResult result = transactionService.create(userId, userEmail, idempotencyKey, request);
         HttpStatus status = result.replayed() ? HttpStatus.OK : HttpStatus.CREATED;
         return ResponseEntity.status(status)
                 .body(ApiResponse.ok("Transaction processed", TransactionResponse.from(result.transaction())));

@@ -17,5 +17,6 @@ public interface TransactionRepository
     Optional<Transaction> findByIdAndUserId(UUID id, UUID userId);
 
     Optional<Transaction> findByPartnerReferenceIdAndType(String partnerReferenceId, TransactionType type);
-}
 
+    java.util.List<Transaction> findByStatusAndCreatedAtBefore(TransactionStatus status, java.time.Instant createdAt);
+}
