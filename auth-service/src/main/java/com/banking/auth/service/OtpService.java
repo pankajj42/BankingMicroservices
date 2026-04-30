@@ -6,7 +6,6 @@ import com.banking.auth.kafka.MailEventProducer;
 import com.banking.auth.repository.UserRepository;
 import com.banking.common.event.OtpMailEvent;
 import com.banking.common.exception.BusinessException;
-import com.banking.common.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -32,8 +31,12 @@ public class OtpService {
 
     /** Generates a 6-digit OTP, stores BCrypt hash in Redis, publishes mail event. */
     public void generateAndSend(String email) {
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new ResourceNotFoundException("No account found for that email"));
+        User user = userRepository.findByEmail(email).orElse(null);
+        if (user == null) {
+            // Avoid account enumeration via login-initiate responses.
+            log.info("OTP requested for unknown email={}", email);
+            return;
+        }
 
         if (!user.isEmailVerified()) {
             throw new BusinessException("Email not verified. Please verify your email before logging in.");

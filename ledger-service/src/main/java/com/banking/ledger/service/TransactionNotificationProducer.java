@@ -12,7 +12,7 @@ import java.time.Instant;
 @RequiredArgsConstructor
 public class TransactionNotificationProducer {
 
-    private final KafkaTemplate<String, TransactionNotificationEvent> kafkaTemplate;
+    private final KafkaTemplate<String, Object> kafkaTemplate;
 
     public void publish(Transaction transaction, String email) {
         TransactionNotificationEvent event = TransactionNotificationEvent.builder()

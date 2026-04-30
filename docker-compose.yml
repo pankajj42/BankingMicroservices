@@ -335,6 +335,7 @@ services:
       WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET:-dev-webhook-secret}
       GATEWAY_URL: http://api-gateway:8080
       MOCK_SERVICE_URL: http://mock-service:8090
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
       MOCK_TRANSFER_MIN_DELAY_MS: ${MOCK_TRANSFER_MIN_DELAY_MS:-3000}
       MOCK_TRANSFER_MAX_DELAY_MS: ${MOCK_TRANSFER_MAX_DELAY_MS:-5000}
       MOCK_TRANSFER_SUCCESS_PROBABILITY: ${MOCK_TRANSFER_SUCCESS_PROBABILITY:-1.0}
@@ -370,6 +371,7 @@ services:
       WEBHOOK_SERVICE_URL: http://webhook-service:8085
       WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET:-dev-webhook-secret}
       INTERNAL_SECRET: ${INTERNAL_SECRET:-dev-internal-secret}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
     ports:
       - "8080:8080"
     depends_on:
@@ -394,20 +396,24 @@ services:
     restart: on-failure
 
   # Frontend (React SPA)
-  # frontend:
-  #   build:
-  #     context: ./frontend
-  #     dockerfile: Dockerfile
-  #   container_name: banking-frontend
-  #   environment:
-  #     REACT_APP_API_BASE_URL: http://api-gateway:8080
-  #   ports:
-  #     - "3000:80"
-  #   depends_on:
-  #     - api-gateway
-  #   networks:
-  #     - banking-network
-  #   restart: on-failure
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: banking-frontend
+    environment:
+      VITE_GATEWAY_BASE_URL: http://localhost:8080
+      VITE_MOCK_BASE_URL: http://localhost:8090
+    ports:
+      - "3000:80"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+      mock-service:
+        condition: service_healthy
+    networks:
+      - banking-network
+    restart: on-failure
 
 volumes:
   postgres_data:
