@@ -54,6 +54,9 @@ app:
   mock-service:
     url: ${MOCK_SERVICE_URL:http://localhost:8090}
   frontend-url: ${FRONTEND_URL:http://localhost:3000}
+  partners:
+    mock-bank:
+      callback-url: ${MOCK_BANK_CALLBACK_URL:http://localhost:8090/mock/callback}
 
 management:
   endpoints:

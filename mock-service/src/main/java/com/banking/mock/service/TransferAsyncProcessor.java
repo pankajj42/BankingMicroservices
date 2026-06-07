@@ -9,7 +9,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -32,16 +31,20 @@ public class TransferAsyncProcessor {
     }
 
     @Async
-    @Transactional
     public void processTransferAsync(UUID sessionId) {
+        // Do NOT hold a DB transaction for the entire simulated delay + callback.
+        // Load the session (read-only) first, then perform the delay and send callback, and finally persist the outcome.
         TransferSession session = transferSessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Transfer session not found: " + sessionId));
 
         waitBeforeCallback();
         MockSessionStatus outcome = resolveOutcome(session);
+
+        // Persist outcome in a short operation (repository.save will create its own transaction if needed).
         session.setStatus(outcome);
         transferSessionRepository.save(session);
 
+        // Send webhook callback (network IO) outside of any DB transaction.
         webhookNotificationService.sendTransferCallback(session);
         log.info("Transfer session completed referenceId={} status={}", session.getId(), session.getStatus());
     }
@@ -69,9 +72,6 @@ public class TransferAsyncProcessor {
     }
 
     private MockSessionStatus resolveOutcome(TransferSession session) {
-        if (session.getForcedStatus() != null) {
-            return session.getForcedStatus();
-        }
         return ThreadLocalRandom.current().nextDouble() <= appProperties.getTransfer().getSuccessProbability()
                 ? MockSessionStatus.SUCCESS
                 : MockSessionStatus.FAILED;

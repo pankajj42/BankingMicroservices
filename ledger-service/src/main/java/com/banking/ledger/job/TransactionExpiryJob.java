@@ -13,7 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -31,21 +31,28 @@ public class TransactionExpiryJob {
     private final TransactionStateMachine transactionStateMachine;
     private final TransactionNotificationProducer transactionNotificationProducer;
     private final AppProperties appProperties;
+    private final TransactionTemplate transactionTemplate;
 
+    // Scheduled to run every 5 minutes
     @Scheduled(fixedDelay = 300_000)
-    @Transactional
     public void expireOldProcessingExternalTransactions() {
         Instant cutoff = Instant.now().minus(24, ChronoUnit.HOURS);
         List<Transaction> stale = transactionRepository.findByStatusAndCreatedAtBefore(TransactionStatus.PROCESSING_EXTERNAL, cutoff);
 
         for (Transaction transaction : stale) {
             try {
+                // Call external releaseHold outside of any DB transaction to avoid long-held DB locks
                 accountServiceClient.releaseHold(transaction.getAccountId(), transaction.getAmount(), appProperties.getInternalSecret());
-                transactionStateMachine.appendEvent(transaction, EventType.HOLD_RELEASED,
-                        Map.of("reason", "Expired transaction compensation"));
-                Transaction updated = transactionStateMachine.transition(transaction, TransactionStatus.EXPIRED,
-                        Map.of("cutoff", cutoff.toString()));
-                transactionNotificationProducer.publish(updated, null);
+
+                // After external call succeeds, perform DB state transitions inside a short transaction
+                transactionTemplate.execute(status -> {
+                    transactionStateMachine.appendEvent(transaction, EventType.HOLD_RELEASED,
+                            Map.of("reason", "Expired transaction compensation"));
+                    Transaction updated = transactionStateMachine.transition(transaction, TransactionStatus.EXPIRED,
+                            Map.of("cutoff", cutoff.toString()));
+                    transactionNotificationProducer.publish(updated, null);
+                    return null;
+                });
             } catch (Exception ex) {
                 log.error("Failed to expire transaction id={} error={}", transaction.getId(), ex.getMessage());
             }

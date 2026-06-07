@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { Alert, Box, Button, Paper, Stack, TextField, Typography } from "@mui/material";
 import { FormEvent, useState } from "react";
+import { Link } from "react-router-dom";
 import { signup } from "../../shared/api/authApi";
 
 export function SignupPage() {
@@ -37,6 +38,20 @@ export function SignupPage() {
           </Button>
           {mutation.isSuccess && <Alert severity="success">Signup successful. Check your email for verification.</Alert>}
           {mutation.isError && <Alert severity="error">Signup failed. Please check your details and retry.</Alert>}
+          <Stack direction="row" spacing={1} justifyContent="center">
+            <Typography variant="body2">
+              Already have an account?
+            </Typography>
+            <Link to="/app/login" style={{ textDecoration: 'none' }}>
+              <Button
+                size="small"
+                variant="text"
+                sx={{ textTransform: 'none', p: 0, minWidth: 'auto' }}
+              >
+                Sign in here
+              </Button>
+            </Link>
+          </Stack>
         </Stack>
       </Box>
     </Paper>

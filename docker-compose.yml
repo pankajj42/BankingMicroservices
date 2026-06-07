@@ -92,6 +92,7 @@ services:
         kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic mail.transaction-notification --partitions 1 --replication-factor 1
         kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic mail.transaction-notification.DLT --partitions 1 --replication-factor 1
         kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic webhook.incoming --partitions 1 --replication-factor 1
+        kafka-topics --bootstrap-server kafka:9092 --create --if-not-exists --topic webhook.incoming.DLT --partitions 1 --replication-factor 1
     networks:
       - banking-network
 
@@ -184,74 +185,77 @@ services:
       - banking-network
     restart: on-failure
 
-  # Account Service
+   # Account Service
   account-service:
-    build:
-      context: .
-      dockerfile: account-service/Dockerfile
-    container_name: banking-account-service
-    environment:
-      SPRING_APPLICATION_NAME: account-service
-      ACCOUNT_DB_URL: jdbc:postgresql://postgres:5432/account_db
-      POSTGRES_USER: ${POSTGRES_USER:-banking}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secret}
-      INTERNAL_SECRET: ${INTERNAL_SECRET:-dev-internal-secret}
-    ports:
-      - "8082:8082"
-    depends_on:
-      postgres:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:8082/actuator/health || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-    networks:
-      - banking-network
-    restart: on-failure
+     build:
+       context: .
+       dockerfile: account-service/Dockerfile
+     container_name: banking-account-service
+     environment:
+       SPRING_APPLICATION_NAME: account-service
+       ACCOUNT_DB_URL: jdbc:postgresql://postgres:5432/account_db
+       POSTGRES_USER: ${POSTGRES_USER:-banking}
+       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secret}
+       INTERNAL_SECRET: ${INTERNAL_SECRET:-dev-internal-secret}
+     ports:
+       - "8082:8082"
+     depends_on:
+       postgres:
+         condition: service_healthy
+     healthcheck:
+       test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:8082/actuator/health || exit 1"]
+       interval: 10s
+       timeout: 5s
+       retries: 10
+       start_period: 30s
+     networks:
+       - banking-network
+     restart: on-failure
 
-  # Ledger Service
+
+   # Ledger Service
   ledger-service:
-    build:
-      context: .
-      dockerfile: ledger-service/Dockerfile
-    container_name: banking-ledger-service
-    environment:
-      SPRING_APPLICATION_NAME: ledger-service
-      LEDGER_DB_URL: jdbc:postgresql://postgres:5432/ledger_db
-      POSTGRES_USER: ${POSTGRES_USER:-banking}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secret}
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      ACCOUNT_SERVICE_URL: http://account-service:8082
-      ACCOUNT_SERVICE_RETRY_MAX_ATTEMPTS: ${ACCOUNT_SERVICE_RETRY_MAX_ATTEMPTS:-3}
-      ACCOUNT_SERVICE_RETRY_INITIAL_BACKOFF_MS: ${ACCOUNT_SERVICE_RETRY_INITIAL_BACKOFF_MS:-200}
-      ACCOUNT_SERVICE_RETRY_MULTIPLIER: ${ACCOUNT_SERVICE_RETRY_MULTIPLIER:-2.0}
-      MOCK_SERVICE_URL: http://mock-service:8090
-      WEBHOOK_SERVICE_URL: http://webhook-service:8085
-      INTERNAL_SECRET: ${INTERNAL_SECRET:-dev-internal-secret}
-    ports:
-      - "8083:8083"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-      kafka-init:
-        condition: service_completed_successfully
-      account-service:
-        condition: service_healthy
-      mock-service:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:8083/actuator/health || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-    networks:
-      - banking-network
-    restart: on-failure
+     build:
+       context: .
+       dockerfile: ledger-service/Dockerfile
+     container_name: banking-ledger-service
+     environment:
+       SPRING_APPLICATION_NAME: ledger-service
+       LEDGER_DB_URL: jdbc:postgresql://postgres:5432/ledger_db
+       POSTGRES_USER: ${POSTGRES_USER:-banking}
+       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secret}
+       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+       JWKS_URI: http://auth-service:8081/.well-known/jwks.json
+       ACCOUNT_SERVICE_URL: http://account-service:8082
+       ACCOUNT_SERVICE_RETRY_MAX_ATTEMPTS: ${ACCOUNT_SERVICE_RETRY_MAX_ATTEMPTS:-3}
+       ACCOUNT_SERVICE_RETRY_INITIAL_BACKOFF_MS: ${ACCOUNT_SERVICE_RETRY_INITIAL_BACKOFF_MS:-200}
+       ACCOUNT_SERVICE_RETRY_MULTIPLIER: ${ACCOUNT_SERVICE_RETRY_MULTIPLIER:-2.0}
+       MOCK_SERVICE_URL: http://mock-service:8090
+       WEBHOOK_SERVICE_URL: http://webhook-service:8085
+       INTERNAL_SECRET: ${INTERNAL_SECRET:-dev-internal-secret}
+     ports:
+       - "8083:8083"
+     depends_on:
+       postgres:
+         condition: service_healthy
+       kafka:
+         condition: service_healthy
+       kafka-init:
+         condition: service_completed_successfully
+       account-service:
+         condition: service_healthy
+       mock-service:
+         condition: service_healthy
+     healthcheck:
+       test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:8083/actuator/health || exit 1"]
+       interval: 10s
+       timeout: 5s
+       retries: 10
+       start_period: 30s
+     networks:
+       - banking-network
+     restart: on-failure
+
 
   # Webhook Service
   webhook-service:
@@ -268,9 +272,9 @@ services:
       WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET:-dev-webhook-secret}
       INTERNAL_SECRET: ${INTERNAL_SECRET:-dev-internal-secret}
       # Outbox publisher config
-      APP_OUTBOX_FIXED_DELAY_MS: ${APP_OUTBOX_FIXED_DELAY_MS:-5000}
-      APP_OUTBOX_BATCH_SIZE: ${APP_OUTBOX_BATCH_SIZE:-100}
-      APP_OUTBOX_MAX_RETRY_COUNT: ${APP_OUTBOX_MAX_RETRY_COUNT:-10}
+      WEBHOOK_OUTBOX_FIXED_DELAY_MS: ${WEBHOOK_OUTBOX_FIXED_DELAY_MS:-5000}
+      WEBHOOK_OUTBOX_BATCH_SIZE: ${WEBHOOK_OUTBOX_BATCH_SIZE:-100}
+      WEBHOOK_OUTBOX_MAX_RETRY_COUNT: ${WEBHOOK_OUTBOX_MAX_RETRY_COUNT:-10}
     ports:
       - "8085:8085"
     depends_on:
@@ -400,10 +404,10 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        VITE_GATEWAY_BASE_URL: ${VITE_GATEWAY_BASE_URL:-http://localhost:8080}
+        VITE_MOCK_BASE_URL: ${VITE_MOCK_BASE_URL:-http://localhost:8090}
     container_name: banking-frontend
-    environment:
-      VITE_GATEWAY_BASE_URL: http://localhost:8080
-      VITE_MOCK_BASE_URL: http://localhost:8090
     ports:
       - "3000:80"
     depends_on:

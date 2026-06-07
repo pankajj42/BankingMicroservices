@@ -15,7 +15,7 @@ public record CreateTransactionRequest(
         @Size(max = 500) String description,
         UUID targetAccountId,
         @Size(max = 255) String externalAccountRef,
-        @Size(max = 500) String returnUrl,
-        @Size(max = 500) String callbackUrl
+        @Size(max = 100) String partnerCode,
+        @Size(max = 500) String returnUrl
 ) {
 }

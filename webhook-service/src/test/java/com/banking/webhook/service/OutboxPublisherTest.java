@@ -12,6 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.UUID;
@@ -36,6 +37,9 @@ class OutboxPublisherTest {
 
     @Mock
     private AppProperties appProperties;
+
+    @Mock
+    private TransactionTemplate transactionTemplate;
 
     @InjectMocks
     private OutboxPublisher outboxPublisher;
@@ -68,6 +72,12 @@ class OutboxPublisherTest {
         when(appProperties.getOutbox()).thenReturn(outboxProperties);
         when(outboxEventRepository.findByPublishedFalseOrderByCreatedAtAsc(any()))
                 .thenReturn(List.of(outboxEvent));
+
+        // Mock TransactionTemplate to execute callback immediately
+        when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
+            org.springframework.transaction.support.TransactionCallback<?> callback = invocation.getArgument(0);
+            return callback.doInTransaction(null);
+        });
     }
 
     @Test
@@ -81,10 +91,10 @@ class OutboxPublisherTest {
     }
 
     @Test
-    void publishPending_incrementsRetryOnFailure() {
+    void publishPending_incrementsRetryOnFailure() throws Exception {
         doThrow(new RuntimeException("kafka down"))
                 .when(webhookEventProducer)
-                .send("webhook.incoming", outboxEvent.getPayload());
+                .sendSync("webhook.incoming", outboxEvent.getPayload());
 
         outboxPublisher.publishPending();
 

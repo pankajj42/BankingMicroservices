@@ -21,6 +21,7 @@ public class ReconciliationJob {
 
     private final TransactionRepository transactionRepository;
 
+    // Schedules task to run every day at 2:00 AM
     @Scheduled(cron = "0 0 2 * * *")
     public void reportStalePendingTransactions() {
         Instant cutoff = Instant.now().minus(2, ChronoUnit.HOURS);

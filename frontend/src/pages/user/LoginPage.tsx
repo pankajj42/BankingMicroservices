@@ -9,12 +9,22 @@ export function LoginPage() {
   const [email, setEmail] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [otpRequested, setOtpRequested] = useState(false);
+  const [accountNotFound, setAccountNotFound] = useState(false);
   const navigate = useNavigate();
   const login = useAuthStore((state) => state.login);
 
   const initiateMutation = useMutation({
     mutationFn: () => initiateLogin(email),
-    onSuccess: () => setOtpRequested(true),
+    onSuccess: () => {
+      setOtpRequested(true);
+      setAccountNotFound(false);
+    },
+    onError: (error: any) => {
+      // Check if error indicates user not found (typically 404 or specific message)
+      if (error.response?.status === 404 || error.response?.data?.message?.includes("not found")) {
+        setAccountNotFound(true);
+      }
+    },
   });
 
   const verifyMutation = useMutation({
@@ -66,7 +76,15 @@ export function LoginPage() {
         </form>
 
         {otpRequested && <Alert severity="info">OTP sent. Check your mail inbox.</Alert>}
-        {initiateMutation.isError && <Alert severity="error">Could not send OTP.</Alert>}
+        {accountNotFound && (
+          <Alert severity="warning">
+            No account found for this email.{" "}
+            <Link to="/app/signup" style={{ color: "inherit", textDecoration: "underline" }}>
+              Create an account here
+            </Link>
+          </Alert>
+        )}
+        {initiateMutation.isError && !accountNotFound && <Alert severity="error">Could not send OTP.</Alert>}
         {verifyMutation.isError && <Alert severity="error">OTP verification failed.</Alert>}
         <Typography variant="body2">
           New user? <Link to="/app/signup">Create account</Link>

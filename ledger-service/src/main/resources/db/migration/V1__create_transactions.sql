@@ -10,7 +10,6 @@ CREATE TABLE transactions (
     description     VARCHAR(500),
     target_account_id     UUID,
     partner_reference_id  VARCHAR(255),
-    callback_url          VARCHAR(500),
     metadata              JSONB,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),

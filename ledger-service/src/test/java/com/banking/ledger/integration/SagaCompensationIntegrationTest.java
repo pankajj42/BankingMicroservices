@@ -1,6 +1,8 @@
 package com.banking.ledger.integration;
 
 import com.banking.common.event.WebhookReceivedEvent;
+import com.banking.ledger.client.AccountServiceClient;
+import com.banking.ledger.client.dto.AccountDto;
 import com.banking.ledger.domain.TransactionStatus;
 import com.banking.ledger.domain.TransactionType;
 import com.banking.ledger.entity.Transaction;
@@ -8,25 +10,33 @@ import com.banking.ledger.repository.TransactionRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.KafkaContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
 
 import java.math.BigDecimal;
-import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 
 /**
  * ✅ CRITICAL: Saga Compensation Integration Test
@@ -51,7 +61,7 @@ class SagaCompensationIntegrationTest {
             .withPassword("test");
 
     @Container
-    static KafkaContainer kafka = new KafkaContainer("confluentinc/cp-kafka:7.8.0");
+    static KafkaContainer kafka = new KafkaContainer(DockerImageName.parse("confluentinc/cp-kafka:7.8.0"));
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -62,13 +72,13 @@ class SagaCompensationIntegrationTest {
     }
 
     @Autowired
-    private KafkaTemplate<String, String> kafkaTemplate;
-
-    @Autowired
     private TransactionRepository transactionRepository;
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @MockitoBean
+    private AccountServiceClient accountServiceClient;
 
     private UUID transactionId;
     private UUID accountId;
@@ -76,15 +86,27 @@ class SagaCompensationIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        transactionId = UUID.randomUUID();
+        transactionId = null;
         accountId = UUID.randomUUID();
         transferReferenceId = UUID.randomUUID().toString();
+
+        AccountDto accountDto = new AccountDto(
+                accountId,
+                UUID.randomUUID(),
+                new BigDecimal("1000.00"),
+                BigDecimal.ZERO,
+                "INR",
+                "ACTIVE",
+                0
+        );
+        when(accountServiceClient.finalizeHold(any(), any(), anyString())).thenReturn(accountDto);
+        when(accountServiceClient.releaseHold(any(), any(), anyString())).thenReturn(accountDto);
     }
 
     @Test
     void testSagaCompensation_ExternalTransferFailure_ReleasesHold() throws Exception {
         // ✅ Arrange: Create PROCESSING_EXTERNAL transaction (hold reserved)
-        Transaction transaction = createExternalTransferTransaction(transactionId, accountId, transferReferenceId);
+        Transaction transaction = createExternalTransferTransaction(accountId, transferReferenceId);
         assertThat(transaction.getStatus()).isEqualTo(TransactionStatus.PROCESSING_EXTERNAL);
 
         // ✅ Act: Send TRANSFER_FAILURE webhook
@@ -95,7 +117,7 @@ class SagaCompensationIntegrationTest {
                 .rawPayload("{\"referenceId\":\"" + transferReferenceId + "\",\"reason\":\"Insufficient funds at destination\"}")
                 .build());
 
-        kafkaTemplate.send("webhook.incoming", failurePayload).get(5, TimeUnit.SECONDS);
+        sendWebhookEvent(failurePayload);
 
         // ✅ Assert:
         // 1. Transaction marked FAILED
@@ -114,7 +136,7 @@ class SagaCompensationIntegrationTest {
     @Test
     void testSagaCompensation_ExternalTransferSuccess_FinalizesHold() throws Exception {
         // ✅ Arrange: Create PROCESSING_EXTERNAL transaction
-        Transaction transaction = createExternalTransferTransaction(transactionId, accountId, transferReferenceId);
+        Transaction transaction = createExternalTransferTransaction(accountId, transferReferenceId);
 
         // ✅ Act: Send TRANSFER_SUCCESS webhook
         String successPayload = objectMapper.writeValueAsString(WebhookReceivedEvent.builder()
@@ -124,7 +146,7 @@ class SagaCompensationIntegrationTest {
                 .rawPayload("{\"referenceId\":\"" + transferReferenceId + "\"}")
                 .build());
 
-        kafkaTemplate.send("webhook.incoming", successPayload).get(5, TimeUnit.SECONDS);
+        sendWebhookEvent(successPayload);
 
         // ✅ Assert:
         // 1. Transaction marked COMPLETED
@@ -144,7 +166,7 @@ class SagaCompensationIntegrationTest {
     @Test
     void testSagaCompensation_MultipleFailureEvents_Idempotent() throws Exception {
         // ✅ Arrange: Create external transfer
-        Transaction transaction = createExternalTransferTransaction(transactionId, accountId, transferReferenceId);
+        Transaction transaction = createExternalTransferTransaction(accountId, transferReferenceId);
 
         String failurePayload = objectMapper.writeValueAsString(WebhookReceivedEvent.builder()
                 .webhookEventId(UUID.randomUUID().toString())
@@ -154,8 +176,8 @@ class SagaCompensationIntegrationTest {
                 .build());
 
         // ✅ Act: Send TRANSFER_FAILURE webhook TWICE
-        kafkaTemplate.send("webhook.incoming", failurePayload).get(5, TimeUnit.SECONDS);
-        kafkaTemplate.send("webhook.incoming", failurePayload).get(5, TimeUnit.SECONDS);
+        sendWebhookEvent(failurePayload);
+        sendWebhookEvent(failurePayload);
 
         // ✅ Assert: Hold released only ONCE (idempotent)
         await().atMost(5, TimeUnit.SECONDS)
@@ -168,9 +190,9 @@ class SagaCompensationIntegrationTest {
                 });
     }
 
-    private Transaction createExternalTransferTransaction(UUID txId, UUID accId, String refId) {
+    private Transaction createExternalTransferTransaction(UUID accId, String refId) {
         Transaction transaction = Transaction.builder()
-                .id(txId)
+                .id(null)
                 .idempotencyKey("saga-test-" + UUID.randomUUID())
                 .accountId(accId)
                 .userId(UUID.randomUUID())
@@ -180,12 +202,20 @@ class SagaCompensationIntegrationTest {
                 .currency("INR")
                 .description("External bank transfer")
                 .partnerReferenceId(refId)
-                .createdAt(Instant.now())
-                .updatedAt(Instant.now())
-                .version(0)
+                .version(null)
                 .build();
+        Transaction saved = transactionRepository.save(transaction);
+        this.transactionId = saved.getId();
+        return saved;
+    }
 
-        return transactionRepository.save(transaction);
+    private void sendWebhookEvent(String payload) throws Exception {
+        try (KafkaProducer<String, String> producer = new KafkaProducer<>(Map.of(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers(),
+                ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName(),
+                ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName()))) {
+            producer.send(new ProducerRecord<>("webhook.incoming", payload)).get(5, TimeUnit.SECONDS);
+        }
     }
 }
 

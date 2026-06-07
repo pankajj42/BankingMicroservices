@@ -1,6 +1,5 @@
 package com.banking.auth.service;
 
-import com.banking.auth.client.AccountServiceClient;
 import com.banking.auth.config.AppProperties;
 import com.banking.auth.entity.EmailVerificationToken;
 import com.banking.auth.entity.User;
@@ -12,7 +11,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.web.client.ResourceAccessException;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -20,11 +19,9 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.times;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.doNothing;
 
 @ExtendWith(MockitoExtension.class)
 class EmailVerificationServiceTest {
@@ -36,7 +33,7 @@ class EmailVerificationServiceTest {
     private UserRepository userRepository;
 
     @Mock
-    private AccountServiceClient accountServiceClient;
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private EmailVerificationService emailVerificationService;
@@ -54,8 +51,8 @@ class EmailVerificationServiceTest {
         emailVerificationService = new EmailVerificationService(
                 tokenRepository,
                 userRepository,
-                accountServiceClient,
-                properties
+                properties,
+                eventPublisher
         );
 
         user = User.builder()
@@ -73,12 +70,8 @@ class EmailVerificationServiceTest {
     }
 
     @Test
-    void verify_retriesAccountProvisioningAndSucceeds() {
+    void verify_marksTokenUsedAndPublishesAccountProvisionEvent() {
         when(tokenRepository.findByToken("verify-token")).thenReturn(Optional.of(token));
-        doThrow(new ResourceAccessException("first attempt failed"))
-                .doNothing()
-                .when(accountServiceClient)
-                .createAccount(user.getId());
 
         emailVerificationService.verify("verify-token");
 
@@ -86,33 +79,18 @@ class EmailVerificationServiceTest {
         assertThat(user.isEmailVerified()).isTrue();
         verify(tokenRepository).save(token);
         verify(userRepository).save(user);
-        verify(accountServiceClient, times(2)).createAccount(user.getId());
+        verify(eventPublisher).publishEvent(any(AccountProvisionEvent.class));
     }
 
     @Test
     void verify_throwsWhenRetriesExhausted() {
-        AppProperties properties = new AppProperties();
-        properties.getAccountService().setRetryMaxAttempts(2);
-        properties.getAccountService().setRetryInitialBackoffMs(0);
-        properties.getAccountService().setRetryMultiplier(2.0);
-
-        emailVerificationService = new EmailVerificationService(
-                tokenRepository,
-                userRepository,
-                accountServiceClient,
-                properties
-        );
+        token.setUsed(true);
 
         when(tokenRepository.findByToken("verify-token")).thenReturn(Optional.of(token));
-        doThrow(new ResourceAccessException("always failing"))
-                .when(accountServiceClient)
-                .createAccount(user.getId());
 
         assertThatThrownBy(() -> emailVerificationService.verify("verify-token"))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Unable to provision account after retries");
-
-        verify(accountServiceClient, times(2)).createAccount(user.getId());
+                .isInstanceOf(com.banking.common.exception.BusinessException.class)
+                .hasMessageContaining("already been used");
     }
 }
 

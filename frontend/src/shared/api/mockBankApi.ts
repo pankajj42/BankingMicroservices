@@ -1,4 +1,4 @@
-import type { MockSessionStatus, TransferInitiationResponse } from "../types";
+import type { TransferInitiationResponse, TransferSessionResponse } from "../types";
 import { mockApi, unwrap } from "./http";
 
 interface InitiateMockTransferPayload {
@@ -6,8 +6,6 @@ interface InitiateMockTransferPayload {
   toAccountRef: string;
   amount: number;
   currency: string;
-  callbackUrl?: string;
-  forcedStatus?: MockSessionStatus;
 }
 
 interface IncomingTransferPayload {
@@ -23,5 +21,17 @@ export function initiateMockTransfer(payload: InitiateMockTransferPayload) {
 
 export function simulateIncomingTransfer(payload: IncomingTransferPayload) {
   return unwrap<void>(mockApi.post("/mock/bank/transfer/incoming", payload));
+}
+
+export function listPendingTransfers() {
+  return unwrap<TransferSessionResponse[]>(mockApi.get("/mock/bank/transfer/pending"));
+}
+
+export function approveTransfer(id: string) {
+  return unwrap<TransferSessionResponse>(mockApi.post(`/mock/bank/transfer/${id}/approve`));
+}
+
+export function declineTransfer(id: string) {
+  return unwrap<TransferSessionResponse>(mockApi.post(`/mock/bank/transfer/${id}/decline`));
 }
 

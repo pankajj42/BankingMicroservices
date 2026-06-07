@@ -27,7 +27,6 @@ export function ExternalTransferPage() {
         amount: Number(amount),
         currency: "INR",
         externalAccountRef,
-        callbackUrl: `${import.meta.env.VITE_MOCK_BASE_URL ?? "http://localhost:8090"}/mock/callback`,
       }),
     onSuccess: (tx) => {
       clearKey(FORM_ID);

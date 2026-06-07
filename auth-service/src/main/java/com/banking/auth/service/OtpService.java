@@ -6,6 +6,7 @@ import com.banking.auth.kafka.MailEventProducer;
 import com.banking.auth.repository.UserRepository;
 import com.banking.common.event.OtpMailEvent;
 import com.banking.common.exception.BusinessException;
+import com.banking.common.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;

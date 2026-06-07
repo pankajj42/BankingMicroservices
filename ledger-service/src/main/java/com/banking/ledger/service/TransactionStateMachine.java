@@ -18,8 +18,6 @@ import java.util.Set;
 public class TransactionStateMachine {
 
     /**
-     * ✅ FIXED: Added terminal states with no transitions
-     *
      * State transition rules:
      * PENDING        → {PROCESSING, FAILED}
      * PROCESSING     → {COMPLETED, PROCESSING_EXTERNAL, FAILED}

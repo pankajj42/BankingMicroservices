@@ -6,24 +6,18 @@ import com.banking.ledger.config.AppProperties;
 import com.banking.ledger.domain.TransactionStatus;
 import com.banking.ledger.domain.TransactionType;
 import com.banking.ledger.entity.Transaction;
-import com.banking.ledger.repository.TransactionRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -31,19 +25,10 @@ import static org.mockito.Mockito.when;
 class WebhookProcessingServiceTest {
 
     @Mock
-    private TransactionRepository transactionRepository;
-
-    @Mock
     private AccountServiceClient accountServiceClient;
 
     @Mock
-    private TransactionStateMachine transactionStateMachine;
-
-    @Mock
-    private TransactionNotificationProducer transactionNotificationProducer;
-
-    @Mock
-    private CallbackService callbackService;
+    private WebhookProcessingTxService txService;
 
     @Mock
     private AppProperties appProperties;
@@ -57,11 +42,8 @@ class WebhookProcessingServiceTest {
     void setUp() {
         webhookProcessingService = new WebhookProcessingService(
                 objectMapper,
-                transactionRepository,
                 accountServiceClient,
-                transactionStateMachine,
-                transactionNotificationProducer,
-                callbackService,
+                txService,
                 appProperties
         );
         when(appProperties.getInternalSecret()).thenReturn("secret");
@@ -93,30 +75,19 @@ class WebhookProcessingServiceTest {
                           "fromAccountRef":"a",
                           "toAccountRef":"b",
                           "amount":250.00,
-                          "currency":"INR",
-                          "callbackUrl":"http://localhost/cb"
+                          "currency":"INR"
                         }
                         """.formatted(referenceId))
                 .build();
 
-        when(transactionRepository.findByPartnerReferenceIdAndType(referenceId, TransactionType.TRANSFER_EXTERNAL_OUT))
-                .thenReturn(Optional.of(transaction));
-        when(transactionStateMachine.transition(eq(transaction), eq(TransactionStatus.FAILED), any()))
-                .thenAnswer(invocation -> {
-                    transaction.setStatus(TransactionStatus.FAILED);
-                    return transaction;
-                });
+        when(txService.loadAndValidateTransaction(referenceId, TransactionType.TRANSFER_EXTERNAL_OUT))
+                .thenReturn(transaction);
 
         webhookProcessingService.process(event);
 
-        InOrder inOrder = inOrder(accountServiceClient, transactionStateMachine, transactionNotificationProducer, callbackService);
-        inOrder.verify(accountServiceClient).releaseHold(transaction.getAccountId(), transaction.getAmount(), "secret");
-        inOrder.verify(transactionStateMachine).appendEvent(eq(transaction), eq(com.banking.ledger.domain.EventType.HOLD_RELEASED), any());
-        inOrder.verify(transactionStateMachine).transition(eq(transaction), eq(TransactionStatus.FAILED), any());
-        inOrder.verify(transactionNotificationProducer).publish(eq(transaction), eq("u@example.com"));
-        inOrder.verify(callbackService).notifyPartner(eq(transaction));
-
-        verify(transactionRepository).findByPartnerReferenceIdAndType(referenceId, TransactionType.TRANSFER_EXTERNAL_OUT);
-    }
+         verify(accountServiceClient).releaseHold(transaction.getAccountId(), transaction.getAmount(), "secret");
+         verify(txService).loadAndValidateTransaction(referenceId, TransactionType.TRANSFER_EXTERNAL_OUT);
+         verify(txService).appendHoldReleasedEvent(transaction, referenceId);
+         verify(txService).failTransaction(transaction, "TRANSFER_FAILURE", referenceId);
+     }
 }
-

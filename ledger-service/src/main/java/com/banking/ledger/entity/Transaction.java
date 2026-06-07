@@ -64,9 +64,6 @@ public class Transaction {
     @Column(name = "partner_reference_id", length = 255)
     private String partnerReferenceId;
 
-    /** Partner callback URL for TRANSFER_EXTERNAL_OUT */
-    @Column(name = "callback_url", length = 500)
-    private String callbackUrl;
 
     /** Flexible metadata: paymentUrl, sessionId, referenceId, etc. */
     @JdbcTypeCode(SqlTypes.JSON)

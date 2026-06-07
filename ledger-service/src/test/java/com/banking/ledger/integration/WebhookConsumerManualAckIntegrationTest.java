@@ -1,35 +1,41 @@
 package com.banking.ledger.integration;
 
 import com.banking.common.event.WebhookReceivedEvent;
+import com.banking.ledger.client.AccountServiceClient;
+import com.banking.ledger.client.dto.AccountDto;
 import com.banking.ledger.domain.TransactionStatus;
 import com.banking.ledger.domain.TransactionType;
 import com.banking.ledger.entity.Transaction;
 import com.banking.ledger.repository.TransactionRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.kafka.core.KafkaTemplate;
-import org.springframework.kafka.support.KafkaHeaders;
-import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.KafkaContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
 
 import java.math.BigDecimal;
-import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 
 /**
  * ✅ CRITICAL: Webhook Consumer Manual ACK Integration Test
@@ -54,7 +60,7 @@ class WebhookConsumerManualAckIntegrationTest {
             .withPassword("test");
 
     @Container
-    static KafkaContainer kafka = new KafkaContainer("confluentinc/cp-kafka:7.8.0");
+    static KafkaContainer kafka = new KafkaContainer(DockerImageName.parse("confluentinc/cp-kafka:7.8.0"));
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -65,27 +71,38 @@ class WebhookConsumerManualAckIntegrationTest {
     }
 
     @Autowired
-    private KafkaTemplate<String, String> kafkaTemplate;
-
-    @Autowired
     private TransactionRepository transactionRepository;
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @MockitoBean
+    private AccountServiceClient accountServiceClient;
 
     private UUID transactionId;
     private UUID accountId;
 
     @BeforeEach
     void setUp() {
-        transactionId = UUID.randomUUID();
+        transactionId = null;
         accountId = UUID.randomUUID();
+
+        AccountDto accountDto = new AccountDto(
+                accountId,
+                UUID.randomUUID(),
+                new BigDecimal("1000.00"),
+                BigDecimal.ZERO,
+                "INR",
+                "ACTIVE",
+                0
+        );
+        when(accountServiceClient.credit(any(), any(), anyString())).thenReturn(accountDto);
     }
 
     @Test
     void testWebhookProcessing_AcksAfterDatabaseCommit() throws Exception {
         // ✅ Arrange: Create a PENDING deposit transaction
-        Transaction transaction = createPendingDepositTransaction(transactionId, accountId);
+        Transaction transaction = createPendingDepositTransaction(accountId);
 
         // ✅ Act: Send webhook event
         String webhookPayload = objectMapper.writeValueAsString(WebhookReceivedEvent.builder()
@@ -95,7 +112,7 @@ class WebhookConsumerManualAckIntegrationTest {
                 .rawPayload("{\"sessionId\":\"" + transaction.getPartnerReferenceId() + "\",\"amount\":100.00,\"currency\":\"INR\"}")
                 .build());
 
-        kafkaTemplate.send("webhook.incoming", webhookPayload).get(5, TimeUnit.SECONDS);
+        sendWebhookEvent(webhookPayload);
 
         // ✅ Assert: Verify transaction is COMPLETED
         await().atMost(5, TimeUnit.SECONDS)
@@ -109,7 +126,7 @@ class WebhookConsumerManualAckIntegrationTest {
     @Test
     void testWebhookConsumer_IdempotencyWithDuplicateEvent() throws Exception {
         // ✅ Arrange: Create a pending deposit
-        Transaction transaction = createPendingDepositTransaction(transactionId, accountId);
+        Transaction transaction = createPendingDepositTransaction(accountId);
 
         String webhookPayload = objectMapper.writeValueAsString(WebhookReceivedEvent.builder()
                 .webhookEventId(UUID.randomUUID().toString())
@@ -119,8 +136,8 @@ class WebhookConsumerManualAckIntegrationTest {
                 .build());
 
         // ✅ Act: Send same webhook event TWICE
-        kafkaTemplate.send("webhook.incoming", webhookPayload).get(5, TimeUnit.SECONDS);
-        kafkaTemplate.send("webhook.incoming", webhookPayload).get(5, TimeUnit.SECONDS);
+        sendWebhookEvent(webhookPayload);
+        sendWebhookEvent(webhookPayload);
 
         // ✅ Assert: Transaction processed only ONCE
         await().atMost(5, TimeUnit.SECONDS)
@@ -137,7 +154,7 @@ class WebhookConsumerManualAckIntegrationTest {
     @Test
     void testWebhookConsumer_TerminalStateGuard() throws Exception {
         // ✅ Arrange: Create and complete a transaction
-        Transaction transaction = createPendingDepositTransaction(transactionId, accountId);
+        Transaction transaction = createPendingDepositTransaction(accountId);
 
         // Manually mark as completed
         transaction.setStatus(TransactionStatus.COMPLETED);
@@ -151,7 +168,7 @@ class WebhookConsumerManualAckIntegrationTest {
                 .build());
 
         // ✅ Act: Send webhook event for already-completed transaction
-        kafkaTemplate.send("webhook.incoming", webhookPayload).get(5, TimeUnit.SECONDS);
+        sendWebhookEvent(webhookPayload);
 
         // ✅ Assert: Transaction remains COMPLETED (idempotent, no error)
         await().atMost(3, TimeUnit.SECONDS)
@@ -162,9 +179,9 @@ class WebhookConsumerManualAckIntegrationTest {
                 });
     }
 
-    private Transaction createPendingDepositTransaction(UUID txId, UUID accId) {
+    private Transaction createPendingDepositTransaction(UUID accId) {
         Transaction transaction = Transaction.builder()
-                .id(txId)
+                .id(null)
                 .idempotencyKey("test-idem-key-" + UUID.randomUUID())
                 .accountId(accId)
                 .userId(UUID.randomUUID())
@@ -174,12 +191,20 @@ class WebhookConsumerManualAckIntegrationTest {
                 .currency("INR")
                 .description("Test deposit")
                 .partnerReferenceId(UUID.randomUUID().toString()) // sessionId
-                .createdAt(Instant.now())
-                .updatedAt(Instant.now())
-                .version(0)
+                .version(null)
                 .build();
+        Transaction saved = transactionRepository.save(transaction);
+        this.transactionId = saved.getId();
+        return saved;
+    }
 
-        return transactionRepository.save(transaction);
+    private void sendWebhookEvent(String payload) throws Exception {
+        try (KafkaProducer<String, String> producer = new KafkaProducer<>(Map.of(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers(),
+                ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName(),
+                ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class.getName()))) {
+            producer.send(new ProducerRecord<>("webhook.incoming", payload)).get(5, TimeUnit.SECONDS);
+        }
     }
 }
 

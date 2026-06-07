@@ -29,12 +29,6 @@ public class TransferSession {
     @Column(nullable = false, length = 20)
     private MockSessionStatus status;
 
-    @Column(name = "callback_url", length = 500)
-    private String callbackUrl;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "forced_status", length = 20)
-    private MockSessionStatus forcedStatus;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
@@ -108,21 +102,6 @@ public class TransferSession {
         this.status = status;
     }
 
-    public String getCallbackUrl() {
-        return callbackUrl;
-    }
-
-    public void setCallbackUrl(String callbackUrl) {
-        this.callbackUrl = callbackUrl;
-    }
-
-    public MockSessionStatus getForcedStatus() {
-        return forcedStatus;
-    }
-
-    public void setForcedStatus(MockSessionStatus forcedStatus) {
-        this.forcedStatus = forcedStatus;
-    }
 
     public OffsetDateTime getCreatedAt() {
         return createdAt;

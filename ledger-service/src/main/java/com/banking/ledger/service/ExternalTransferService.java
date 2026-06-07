@@ -9,6 +9,7 @@ import com.banking.ledger.domain.TransactionStatus;
 import com.banking.ledger.entity.Transaction;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
 
@@ -21,6 +22,7 @@ public class ExternalTransferService {
     private final TransactionStateMachine transactionStateMachine;
     private final AppProperties appProperties;
 
+    @Transactional
     public Transaction execute(Transaction transaction, String externalAccountRef) {
         transaction = transactionStateMachine.transition(transaction, TransactionStatus.PROCESSING,
                 Map.of("reason", "External transfer initiated"));
@@ -34,8 +36,7 @@ public class ExternalTransferService {
                     transaction.getAccountId().toString(),
                     externalAccountRef,
                     transaction.getAmount(),
-                    transaction.getCurrency(),
-                    transaction.getCallbackUrl());
+                    transaction.getCurrency());
 
             transaction.setPartnerReferenceId(response.referenceId().toString());
             transactionStateMachine.appendEvent(transaction, EventType.EXTERNAL_TRANSFER_INITIATED,

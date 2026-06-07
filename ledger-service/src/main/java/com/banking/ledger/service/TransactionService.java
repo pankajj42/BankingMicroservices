@@ -105,6 +105,19 @@ public class TransactionService {
         if (userEmail != null && !userEmail.isBlank()) {
             metadata.put("userEmail", userEmail);
         }
+        if (request.description() != null && !request.description().isBlank()) {
+            metadata.put("description", request.description());
+        }
+        // Store partner code in metadata for external transfer routing if provided by the caller.
+        // Caller may set `partnerCode` to select the registered partner (e.g. "mock-bank").
+        // We no longer hardcode a default here so partner routing can be provided per-transaction.
+        if ((type == TransactionType.TRANSFER_EXTERNAL_OUT || type == TransactionType.TRANSFER_EXTERNAL_IN)
+                && request.externalAccountRef() != null) {
+            String partnerCode = request.partnerCode();
+            if (partnerCode != null && !partnerCode.isBlank()) {
+                metadata.put("partnerCode", partnerCode);
+            }
+        }
 
         return Transaction.builder()
                 .idempotencyKey(idempotencyKey)
@@ -116,7 +129,6 @@ public class TransactionService {
                 .currency(normalizeCurrency(request.currency()))
                 .description(request.description())
                 .targetAccountId(request.targetAccountId())
-                .callbackUrl(request.callbackUrl())
                 .metadata(metadata)
                 .build();
     }

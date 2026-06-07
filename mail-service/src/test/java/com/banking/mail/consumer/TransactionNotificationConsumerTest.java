@@ -7,6 +7,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.kafka.support.Acknowledgment;
 
 import static org.mockito.Mockito.verify;
 
@@ -15,6 +16,9 @@ class TransactionNotificationConsumerTest {
 
     @Mock
     private MailService mailService;
+
+    @Mock
+    private Acknowledgment acknowledgment;
 
     @InjectMocks
     private TransactionNotificationConsumer consumer;
@@ -27,7 +31,7 @@ class TransactionNotificationConsumerTest {
                 .status("COMPLETED")
                 .build();
 
-        consumer.consumeTransactionNotification(event);
+        consumer.consumeTransactionNotification(event, acknowledgment);
 
         verify(mailService).sendTransactionEmail(event);
     }

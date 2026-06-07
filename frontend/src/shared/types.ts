@@ -49,7 +49,6 @@ export interface TransactionResponse {
   description?: string;
   targetAccountId?: string;
   partnerReferenceId?: string;
-  callbackUrl?: string;
   metadata?: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
@@ -76,5 +75,15 @@ export type MockSessionStatus = "PENDING" | "SUCCESS" | "FAILED";
 export interface TransferInitiationResponse {
   referenceId: string;
   status: string;
+}
+
+export interface TransferSessionResponse {
+  id: string;
+  fromAccountRef: string;
+  toAccountRef: string;
+  amount: string;
+  currency: string;
+  status: MockSessionStatus;
+  createdAt: string;
 }
 

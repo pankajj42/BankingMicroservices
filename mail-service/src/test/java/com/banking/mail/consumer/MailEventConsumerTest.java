@@ -2,6 +2,7 @@ package com.banking.mail.consumer;
 
 import com.banking.common.event.OtpMailEvent;
 import com.banking.mail.service.MailService;
+import org.springframework.kafka.support.Acknowledgment;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -17,6 +18,9 @@ class MailEventConsumerTest {
     @Mock
     private MailService mailService;
 
+    @Mock
+    private Acknowledgment acknowledgment;
+
     @InjectMocks
     private MailEventConsumer consumer;
 
@@ -28,7 +32,7 @@ class MailEventConsumerTest {
                 .otpCode("123456")
                 .build();
 
-        consumer.consumeOtpMailEvent(event);
+        consumer.consumeOtpMailEvent(event, acknowledgment);
 
         verify(mailService).sendOtpEmail(event);
     }
@@ -41,7 +45,7 @@ class MailEventConsumerTest {
                 .verificationLink("http://localhost:8081/auth/verify-email?token=t")
                 .build();
 
-        consumer.consumeOtpMailEvent(event);
+        consumer.consumeOtpMailEvent(event, acknowledgment);
 
         verify(mailService).sendVerificationEmail(event);
     }
@@ -53,7 +57,7 @@ class MailEventConsumerTest {
                 .emailType("SOMETHING_ELSE")
                 .build();
 
-        assertThrows(IllegalArgumentException.class, () -> consumer.consumeOtpMailEvent(event));
+        assertThrows(IllegalArgumentException.class, () -> consumer.consumeOtpMailEvent(event, acknowledgment));
     }
 }
 

@@ -37,8 +37,8 @@ export default function App() {
       </Route>
 
       <Route path="/mock-bank" element={<MockBankLayout />}>
-        <Route index element={<Navigate to="transfer/initiate" replace />} />
-        <Route path="transfer/initiate" element={<MockTransferInitiatePage />} />
+        <Route index element={<Navigate to="transfer/pending" replace />} />
+        <Route path="transfer/pending" element={<MockTransferInitiatePage />} />
         <Route path="transfer/incoming" element={<MockIncomingTransferPage />} />
       </Route>
 

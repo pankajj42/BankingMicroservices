@@ -92,10 +92,39 @@ auth-service/
 3. `POST /auth/login/initiate` generates OTP, stores BCrypt hash in Redis with TTL, publishes `OTP_LOGIN` event.
 4. `POST /auth/login/verify-otp` validates OTP and returns access token.
 
+#### Email Verification and Account Provisioning
+
+The email verification step (`GET /auth/verify-email?token=...`) includes a REST call to `account-service` to create and provision the account:
+1. Short DB transaction loads the verification token and marks it used + user verified.
+2. Account provisioning call to `account-service` (REST) happens **outside** the DB transaction to avoid holding locks while doing HTTP I/O.
+3. If account provisioning fails, verification is still marked successful and the error is logged; the user can still login and retry account creation manually if needed.
+
+**Important:** Verification is idempotent — attempting to verify the same token twice will only affect the second request (token already marked used).
+
+#### Logout
+
+`POST /auth/logout` clears the client-side JWT token (no server-side state is invalidated; JWTs are stateless).
+
+**Note:** Since this system uses access-tokens-only (no refresh tokens), logout is a client-side operation. The server does not maintain a token blacklist; any client with a valid (non-expired) JWT can make authenticated requests. For true server-side logout (token revocation), implement a JWT blacklist in Redis keyed by `jti` claim with TTL matching token expiry.
+
 ### Google OAuth2 login
 
 - User starts flow at `/oauth2/authorization/google`.
 - On callback, `GoogleOAuth2SuccessHandler` links/creates user and redirects frontend with access token.
+
+#### OAuth2 User Creation and Linking
+
+1. User initiates OAuth2 flow: `GET /oauth2/authorization/google`
+2. User grants permissions on Google login page.
+3. Google redirects to callback endpoint with authorization code.
+4. `GoogleOAuth2SuccessHandler` exchanges code for user info and either:
+   - **Links** an existing user (if email already registered locally) and updates auth provider to `GOOGLE`
+   - **Creates** a new user with `auth_provider=GOOGLE` and `provider_subject_id` = Google's unique user ID
+5. Handler generates JWT and redirects to frontend with access token in URL or response body.
+
+**Important:** Google OAuth2 users have `password_hash=NULL` (no local password), and can only login via OAuth2. Local users can be linked to Google accounts if they use the same email.
+
+**Account Provisioning:** Similar to email verification, the account provisioning call happens **outside** the OAuth2 transaction boundary to avoid blocking OAuth2 flow on slow internal service calls.
 
 ## API Endpoints
 

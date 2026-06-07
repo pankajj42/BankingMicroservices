@@ -46,12 +46,11 @@ public class MockServiceClient {
             String fromAccountRef,
             String toAccountRef,
             BigDecimal amount,
-            String currency,
-            String callbackUrl
+            String currency
     ) {
         ApiResponse<MockTransferInitiationResponseDto> response = mockServiceRestClient.post()
                 .uri("/mock/bank/transfer/initiate")
-                .body(new InitiateTransferRequestDto(fromAccountRef, toAccountRef, amount, currency, callbackUrl, null))
+                .body(new InitiateTransferRequestDto(fromAccountRef, toAccountRef, amount, currency))
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, (request, clientResponse) -> {
                     throw new DownstreamServiceException(clientResponse.getStatusCode(),

@@ -1,58 +1,145 @@
-import { useMutation } from "@tanstack/react-query";
-import { Alert, Button, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
-import { FormEvent, useState } from "react";
-import { initiateMockTransfer } from "../../shared/api/mockBankApi";
-import type { MockSessionStatus } from "../../shared/types";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  Paper,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Typography,
+} from "@mui/material";
+import { approveTransfer, declineTransfer, listPendingTransfers } from "../../shared/api/mockBankApi";
+import type { TransferSessionResponse } from "../../shared/types";
 
-const statusOptions: MockSessionStatus[] = ["SUCCESS", "FAILED", "PENDING"];
+function formatAge(iso: string) {
+  const seconds = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+  if (seconds < 60) return `${seconds}s ago`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  return `${Math.floor(minutes / 60)}h ago`;
+}
 
 export function MockTransferInitiatePage() {
-  const [fromAccountRef, setFromAccountRef] = useState("EXT-001");
-  const [toAccountRef, setToAccountRef] = useState("INTERNAL-ACCOUNT-ID");
-  const [amount, setAmount] = useState("100.00");
-  const [forcedStatus, setForcedStatus] = useState<MockSessionStatus>("SUCCESS");
+  const queryClient = useQueryClient();
 
-  const mutation = useMutation({
-    mutationFn: () =>
-      initiateMockTransfer({
-        fromAccountRef,
-        toAccountRef,
-        amount: Number(amount),
-        currency: "INR",
-        forcedStatus,
-        callbackUrl: `${import.meta.env.VITE_MOCK_BASE_URL ?? "http://localhost:8090"}/mock/callback`,
-      }),
+  const { data: sessions = [], isLoading, isError, refetch } = useQuery<TransferSessionResponse[]>({
+    queryKey: ["mock-pending-transfers"],
+    queryFn: listPendingTransfers,
+    refetchInterval: 5000,
   });
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    await mutation.mutateAsync();
-  };
+  const approveMutation = useMutation({
+    mutationFn: (id: string) => approveTransfer(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["mock-pending-transfers"] }),
+  });
+
+  const declineMutation = useMutation({
+    mutationFn: (id: string) => declineTransfer(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["mock-pending-transfers"] }),
+  });
+
+  const busy = (id: string) =>
+    (approveMutation.isPending && approveMutation.variables === id) ||
+    (declineMutation.isPending && declineMutation.variables === id);
 
   return (
     <Paper sx={{ p: 3 }}>
-      <Typography variant="h5" mb={2}>Mock External Outgoing Transfer</Typography>
-      <Typography variant="body2" color="text.secondary" mb={2}>
-        Approval/rejection is simulated through the forced status field because mock-service currently exposes an initiate endpoint rather than a separate review queue API.
-      </Typography>
-      <form onSubmit={submit}>
-        <Stack spacing={2}>
-          <TextField label="From Account Ref" required value={fromAccountRef} onChange={(e) => setFromAccountRef(e.target.value)} />
-          <TextField label="To Account Ref" required value={toAccountRef} onChange={(e) => setToAccountRef(e.target.value)} />
-          <TextField label="Amount" required value={amount} onChange={(e) => setAmount(e.target.value)} />
-          <TextField select label="Forced Status" value={forcedStatus} onChange={(e) => setForcedStatus(e.target.value as MockSessionStatus)}>
-            {statusOptions.map((option) => (
-              <MenuItem key={option} value={option}>
-                {option}
-              </MenuItem>
-            ))}
-          </TextField>
-          <Button type="submit" variant="contained">Initiate</Button>
-        </Stack>
-      </form>
-      {mutation.isSuccess && <Alert sx={{ mt: 2 }} severity="success">Created reference {mutation.data.referenceId}</Alert>}
-      {mutation.isError && <Alert sx={{ mt: 2 }} severity="error">Mock transfer initiation failed.</Alert>}
+      <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
+        <Box>
+          <Typography variant="h5">Pending External Transfer Requests</Typography>
+          <Typography variant="body2" color="text.secondary">
+            These transfers were initiated by customers of the destination bank and are waiting for
+            mock-bank approval. Approve or decline each request — your decision fires the webhook
+            back to the destination bank.
+          </Typography>
+        </Box>
+        <Button variant="outlined" size="small" onClick={() => refetch()}>
+          Refresh
+        </Button>
+      </Stack>
+
+      {isLoading && <CircularProgress size={24} />}
+      {isError && <Alert severity="error">Failed to load pending transfers.</Alert>}
+
+      {!isLoading && sessions.length === 0 && (
+        <Alert severity="info">No pending transfer requests at the moment.</Alert>
+      )}
+
+      {sessions.length > 0 && (
+        <TableContainer>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell>Reference ID</TableCell>
+                <TableCell>From</TableCell>
+                <TableCell>To</TableCell>
+                <TableCell align="right">Amount</TableCell>
+                <TableCell>Received</TableCell>
+                <TableCell align="center">Actions</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {sessions.map((s) => (
+                <TableRow key={s.id}>
+                  <TableCell>
+                    <Typography variant="caption" fontFamily="monospace">
+                      {s.id.slice(0, 8)}…
+                    </Typography>
+                  </TableCell>
+                  <TableCell>{s.fromAccountRef}</TableCell>
+                  <TableCell>{s.toAccountRef}</TableCell>
+                  <TableCell align="right">
+                    <Chip
+                      label={`${s.currency} ${Number(s.amount).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`}
+                      size="small"
+                      color="default"
+                    />
+                  </TableCell>
+                  <TableCell>{formatAge(s.createdAt)}</TableCell>
+                  <TableCell align="center">
+                    <Stack direction="row" spacing={1} justifyContent="center">
+                      <Button
+                        size="small"
+                        variant="contained"
+                        color="success"
+                        disabled={busy(s.id)}
+                        onClick={() => approveMutation.mutate(s.id)}
+                      >
+                        Approve
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="contained"
+                        color="error"
+                        disabled={busy(s.id)}
+                        onClick={() => declineMutation.mutate(s.id)}
+                      >
+                        Decline
+                      </Button>
+                    </Stack>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
+
+      {(approveMutation.isError || declineMutation.isError) && (
+        <Alert sx={{ mt: 2 }} severity="error">
+          Action failed. Please try again.
+        </Alert>
+      )}
     </Paper>
   );
 }
+
+
 

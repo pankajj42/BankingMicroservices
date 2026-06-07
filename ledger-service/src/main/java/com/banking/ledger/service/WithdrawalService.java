@@ -19,14 +19,7 @@ public class WithdrawalService {
     private final TransactionStateMachine transactionStateMachine;
     private final AppProperties appProperties;
 
-    /**
-     * ✅ FIXED: Separated transaction boundaries from HTTP calls
-     *
-     * Original issue: accountServiceClient.debit() happens inside @Transactional,
-     * holding a database connection for 100-1000ms (network latency).
-     *
-     * Solution: Make HTTP call outside transactional boundary.
-     */
+    @Transactional
     public Transaction execute(Transaction transaction) {
         // ✅ Step 1: Update status to PROCESSING (short TX)
         transaction = transitionToProcessing(transaction);

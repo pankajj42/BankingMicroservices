@@ -12,9 +12,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -34,7 +40,22 @@ import static org.assertj.core.api.Assertions.*;
  */
 @DataJpaTest
 @Import(TransactionStateMachine.class)
+@Testcontainers
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 class TransactionStateGuardTest {
+
+    @Container
+    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine")
+            .withDatabaseName("ledger_state_guard_test")
+            .withUsername("test")
+            .withPassword("test");
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", postgres::getJdbcUrl);
+        registry.add("spring.datasource.username", postgres::getUsername);
+        registry.add("spring.datasource.password", postgres::getPassword);
+    }
 
     @Autowired
     private TransactionStateMachine transactionStateMachine;
@@ -50,9 +71,8 @@ class TransactionStateGuardTest {
 
     @BeforeEach
     void setUp() {
-        transactionId = UUID.randomUUID();
+        transactionId = null;
         transaction = Transaction.builder()
-                .id(transactionId)
                 .idempotencyKey("test-key-" + UUID.randomUUID())
                 .accountId(UUID.randomUUID())
                 .userId(UUID.randomUUID())
@@ -62,10 +82,11 @@ class TransactionStateGuardTest {
                 .currency("INR")
                 .createdAt(Instant.now())
                 .updatedAt(Instant.now())
-                .version(0)
+                .version(null)
                 .build();
 
         transaction = transactionRepository.save(transaction);
+        transactionId = transaction.getId();
         entityManager.flush();
     }
 

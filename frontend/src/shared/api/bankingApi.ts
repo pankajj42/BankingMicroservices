@@ -16,7 +16,6 @@ export interface CreateTransactionPayload {
   targetAccountId?: string;
   externalAccountRef?: string;
   returnUrl?: string;
-  callbackUrl?: string;
 }
 
 export function getMyAccount() {

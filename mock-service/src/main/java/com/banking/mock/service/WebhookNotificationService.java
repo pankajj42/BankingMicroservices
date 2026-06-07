@@ -56,8 +56,7 @@ public class WebhookNotificationService {
                 session.getFromAccountRef(),
                 session.getToAccountRef(),
                 session.getAmount(),
-                session.getCurrency(),
-                session.getCallbackUrl()
+                session.getCurrency()
         );
         postSignedJson("/webhooks/transfer-callback", payload);
     }
@@ -72,8 +71,7 @@ public class WebhookNotificationService {
                 "external-bank",
                 request.toAccountRef(),
                 request.amount(),
-                request.currency().toUpperCase(),
-                null
+                request.currency().toUpperCase()
         );
         postSignedJson("/webhooks/transfer-callback", payload);
     }

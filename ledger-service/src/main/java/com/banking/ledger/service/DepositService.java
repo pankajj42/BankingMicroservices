@@ -7,6 +7,7 @@ import com.banking.ledger.domain.TransactionStatus;
 import com.banking.ledger.entity.Transaction;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -18,6 +19,7 @@ public class DepositService {
     private final MockServiceClient mockServiceClient;
     private final TransactionStateMachine transactionStateMachine;
 
+    @Transactional
     public Transaction execute(Transaction transaction, String returnUrl) {
         try {
             CreatePaymentSessionResponseDto session = mockServiceClient.createPaymentSession(

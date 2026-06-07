@@ -30,29 +30,30 @@ A production-grade, microservices-based banking platform built with **Spring Boo
 
 ```
                         ┌─────────────────────────────┐
-                        │   bank-service (Frontend)    │
-                        │        React SPA             │
+                        │   bank-service (Frontend)   │
+                        │        React SPA            │
                         └──────────────┬──────────────┘
                                        │  HTTP
                                        ▼
                    ┌───────────────────────────────────┐
-                   │           API Gateway              │
+                   │           API Gateway             │
                    │  (Spring Cloud Gateway / WebFlux) │
-                   │  • JWT Validation (RSA Public Key) │
-                   │  • HMAC Webhook Verification       │
-                   │  • Rate Limiting (Redis)           │
-                   │  • Correlation ID injection        │
-                   │  • Request Routing                 │
-                   └──────┬──────────────────┬─────────┘
-                          │                  │ (webhook routes)
-                          │                  ▼
+                   │  • JWT Validation (RSA Public Key)│
+                   │  • HMAC Webhook Verification      │
+                   │  • Rate Limiting (Redis)          │
+                   │  • Correlation ID injection       │
+                   │  • Request Routing                │
+                   └──────┬────────────────────────────┘
+                          │
+                          │
                           │        ┌──────────────────┐
                           │        │  mock-service    │
                           │        │  • Payment UI    │
                           │        │  • External Bank │
                           │        │  • HMAC Signer   │
-                          │        └──────────────────┘
-                          │
+                          │        └─────────┬────────┘
+                          │                  │ (webhook routes)
+                          │                  ▼
           ┌───────────────┼────────────────────────────────┐
           │               │                │               │
           ▼               ▼                ▼               ▼
@@ -210,7 +211,7 @@ Infrastructure:
 | **Containerisation** | Docker + Docker Compose |
 | **Frontend** | React 18 + Vite + Tailwind CSS + React Query |
 | **Testing** | JUnit 5, Mockito, Testcontainers, WireMock |
-| **Logging** | Logback + logstash-logback-encoder (structured JSON) |
+| **Logging** | Logback (ledger-service includes `logstash-logback-encoder` dependency; structured JSON logging is available where configured) |
 | **Rate Limiting** | Redis 7 (via Spring Data Reactive Redis) |
 | **Dev Email** | Mailhog |
 | **Prod Email** | Brevo Transactional Email API |
@@ -1015,7 +1016,7 @@ INTERNAL_SECRET=<generate-random-32-char-string>
 
 | Method | Path | Auth | Body / Query | Response |
 |---|---|---|---|---|
-| `POST` | `/transactions` | JWT + `Idempotency-Key` header | `{type, amount, currency, description, targetUserId?, callbackUrl?}` | `201 TransactionResponse` (includes `paymentUrl` for DEPOSIT) |
+| `POST` | `/transactions` | JWT + `Idempotency-Key` header | `{type, amount, currency, description, targetUserId?, externalAccountRef?, partnerCode?, returnUrl?}` | `201 TransactionResponse` (includes `paymentUrl` for DEPOSIT) |
 | `GET` | `/transactions` | JWT | `?page=0&size=20&type=&status=` | `200 Page<TransactionResponse>` |
 | `GET` | `/transactions/{id}` | JWT | — | `200 TransactionResponse` |
 | `GET` | `/transactions/{id}/status` | JWT | — | `200 {id, status, updatedAt}` |
@@ -1027,7 +1028,7 @@ INTERNAL_SECRET=<generate-random-32-char-string>
 | `DEPOSIT` | `amount`, `currency` |
 | `WITHDRAW` | `amount`, `currency` |
 | `TRANSFER_INTERNAL` | `amount`, `currency`, `targetUserId` |
-| `TRANSFER_EXTERNAL_OUT` | `amount`, `currency`, `callbackUrl` |
+| `TRANSFER_EXTERNAL_OUT` | `amount`, `currency`, `externalAccountRef`, (optional) `partnerCode` |
 
 ### Transaction State Machine
 
@@ -1063,13 +1064,31 @@ COMPLETED       PROCESSING_EXTERNAL ──► FAILED
 - **Gateway:** HMAC constant-time comparison, JWT filter pass/reject scenarios
 - **Mock:** HMAC signing correctness (known input → expected output)
 
+Run unit tests only (fast, no external dependencies):
+```bash
+mvn -pl auth-service test -Dgroups='!integration'
+mvn -pl account-service test -Dgroups='!integration'
+mvn -pl ledger-service test -Dgroups='!integration'
+mvn -pl webhook-service test -Dgroups='!integration'
+```
+
 ### Integration Tests (Testcontainers)
+**REQUIRES DOCKER:** These tests spin up real Postgres and Kafka containers via Testcontainers.
+
 - **Auth:** Full signup → verify email → login → OTP verify → JWT flow against real Postgres
 - **Account:** Concurrent balance mutations (100 threads), final balance correctness, deadlock-free multi-account transfer
 - **Ledger + Account:** Deposit flow (PENDING → webhook → COMPLETED), Internal transfer atomicity
 - **Webhook + Kafka:** Outbox publisher fires events to real Kafka; ledger consumer processes them
 - **Expiry Job:** Insert aged transaction, run job, assert EXPIRED + hold released
 - **E2E (optional Phase 10):** Playwright/Cypress full user journey
+
+Run all tests including integration (requires Docker to be running):
+```bash
+mvn -pl auth-service test
+mvn -pl account-service test
+mvn -pl ledger-service test
+mvn -pl webhook-service test
+```
 
 ---
 
@@ -1094,37 +1113,29 @@ COMPLETED       PROCESSING_EXTERNAL ──► FAILED
 
 ## Observability
 
-### Structured Logging
-Every service uses Logback with `logstash-logback-encoder`. Log fields:
-```json
-{
-  "timestamp": "2026-04-12T10:30:00Z",
-  "level": "INFO",
-  "service": "ledger-service",
-  "correlationId": "550e8400-...",
-  "userId": "abc123",
-  "message": "Transaction status changed",
-  "transactionId": "...",
-  "fromStatus": "PROCESSING_EXTERNAL",
-  "toStatus": "COMPLETED",
-  "durationMs": 142
-}
-```
+### Logging
+Every service uses Spring Boot's default Logback logging with message-level logging. Key patterns:
+- All services log at INFO, WARN, and ERROR levels to provide operational insight
+- Log messages are human-readable and include context about the operation
+- Gateway logs request/response details using filters
+- Services log business events (transaction state changes, callback attempts, etc.)
 
-### Key Log Events
-- **Account Service:** Every balance operation logs `accountId`, `operation`, `amount`, `balanceBefore`, `balanceAfter`
-- **Ledger Service:** Every state transition logged with `transactionId`, `fromStatus`, `toStatus`, `durationMs`
-- **Gateway:** Every request logs `method`, `path`, `statusCode`, `durationMs`, `correlationId`, `userId`
-- **Webhook Service:** Outbox publish attempts and retries logged with `webhookEventId`, `attempt`, `kafkaTopic`
+Example log messages:
+- Account Service: `"Balance operation accountId={} operation={} amount={} balanceBefore={} balanceAfter={}"`
+- Ledger Service: `"Transaction status changed transactionId={} fromStatus={} toStatus={}"`
+- Webhook Service: `"Outbox publish success webhookEventId={} attempt={} kafkaTopic={}"`
+- Mail Service: `"Received mail.otp event type={} email={} userId={}"`
 
 ### Health Checks
-All services expose `GET /actuator/health` with DB connectivity check. Used by Docker Compose `healthcheck` directives to enforce startup order.
+All services expose `GET /actuator/health` with database connectivity check. Used by Docker Compose `healthcheck` directives to enforce startup order (services wait for dependencies to be healthy before starting).
 
 ### Correlation IDs
 - Gateway generates `X-Correlation-Id` UUID for requests missing this header
 - All downstream REST calls forward the header
-- All Kafka message headers include `correlationId`
-- MDC key `correlationId` included in every log line
+- All Kafka message headers include `correlationId` (passed through headers)
+- Logs reference transaction IDs, user IDs, and correlation IDs for traceability
+
+**Future Enhancement:** For production deployments, integrate logstash-logback-encoder and ship structured logs to ELK stack or other log aggregation system for centralized monitoring and analysis.
 
 ---
 
